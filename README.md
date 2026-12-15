@@ -28,13 +28,13 @@ Those two go through the VizQL Data Service, which is capped at about 100 querie
 Claude Code:
 
 ```
-npx degit vizyourdata/tableau-data-app-build ~/.claude/skills/tableau-data-app-build
+npx degit TableauOps/tableau-data-app-build ~/.claude/skills/tableau-data-app-build
 ```
 
 Tableau Studio:
 
 ```
-npx degit vizyourdata/tableau-data-app-build "$HOME/Documents/My Tableau Repository/Tableau Agent/skills/tableau-data-app-build"
+npx degit TableauOps/tableau-data-app-build "$HOME/Documents/My Tableau Repository/Tableau Agent/skills/tableau-data-app-build"
 ```
 
 You also need the Tableau plugin (for `scaffold-data-app`, `request-workbook-upload`, `publish-workbook` and the authoring scripts) and Packages turned on for your site (Settings, Packages).
