@@ -1,0 +1,28 @@
+{
+  "name": "dataapp",
+  "version": "0.1.0",
+  "description": "A local dev loop for Tableau data apps: run your app in a browser with a simulated Extensions API, check the package before upload, render screenshots, and pack it back into a .twbx.",
+  "type": "module",
+  "bin": {
+    "dataapp": "dataapp.mjs"
+  },
+  "files": [
+    "dataapp.mjs",
+    "lib/",
+    "public/",
+    "fixtures/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "tableau",
+    "data-apps",
+    "viz-extensions",
+    "extensions-api",
+    "twbx"
+  ],
+  "license": "MIT",
+  "private": true
+}

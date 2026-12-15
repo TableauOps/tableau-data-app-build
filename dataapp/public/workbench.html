@@ -1,0 +1,1669 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dataapp workbench</title>
+<style>
+  :root {
+    --ink: #141519; --ink2: #1c1d22; --ink3: #25262c; --line: #33343b; --mute: #8b8c94; --text: #e8e8ea;
+    --signal: #ff9822; --ok: #3fb68b; --warn: #e3b341; --fail: #f2654d; --info: #5aa7e8;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--ink); color: var(--text); font: 13px/1.45 var(--sans); }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  .app { --sidew: 400px; --conh: 150px; display: grid; grid-template-rows: 48px 1fr var(--conh); grid-template-columns: 1fr var(--sidew); height: 100vh; }
+  /* splitters: drag the side panel's left edge and the console's top edge */
+  .split { position: absolute; z-index: 5; touch-action: none; }
+  .split.v { left: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; }
+  .split.h { top: -4px; left: 0; right: 0; height: 8px; cursor: row-resize; }
+  .split::after { content: ''; position: absolute; background: var(--signal); opacity: 0; transition: opacity .12s; }
+  .split.v::after { left: 3px; top: 0; bottom: 0; width: 2px; }
+  .split.h::after { top: 3px; left: 0; right: 0; height: 2px; }
+  .split:hover::after, .split.on::after { opacity: .9; }
+
+  /* top bar */
+  .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--ink2); min-width: 0; }
+  .brand { font: 600 14px var(--mono); letter-spacing: -0.01em; white-space: nowrap; margin-right: 6px; }
+  .brand b { color: var(--signal); }
+  .brand span { color: var(--mute); font-weight: 400; }
+  select { background: var(--ink3); border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; max-width: 230px; flex: 0 1 auto; min-width: 90px; }
+  .seg { flex: none; display: inline-flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+  .seg button { background: transparent; border: 0; padding: 5px 10px; cursor: pointer; color: var(--mute); white-space: nowrap; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--ink3); color: var(--text); box-shadow: inset 0 -2px 0 var(--signal); }
+  .sp { flex: 1; }
+  .btn { background: var(--ink3); border: 1px solid var(--line); border-radius: 5px; padding: 5px 11px; cursor: pointer; }
+  .btn:hover { border-color: var(--mute); }
+  .pill { font: 600 11px var(--mono); padding: 4px 9px; border-radius: 99px; cursor: pointer; white-space: nowrap; border: 1px solid transparent; }
+  .pill.ok { background: rgba(63,182,139,.14); color: var(--ok); }
+  .pill.bad { background: rgba(242,101,77,.14); color: var(--fail); }
+  .pill.meh { background: rgba(227,179,65,.12); color: var(--warn); }
+  .ready { font: 11px var(--mono); color: var(--mute); white-space: nowrap; }
+  .ready b { color: var(--text); font-weight: 600; }
+
+  /* stage */
+  .stage { position: relative; overflow: auto; background: #d9dadd; display: flex; align-items: flex-start; justify-content: safe center; padding: 34px 28px; }
+  .stage.dark { background: #0d0e10; }
+  .stage::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(0,0,0,.12) 1px, transparent 1px); background-size: 16px 16px; pointer-events: none; }
+  .stage.dark::before { background-image: radial-gradient(rgba(255,255,255,.06) 1px, transparent 1px); }
+  .dash { position: relative; flex: none; background: #fff; border-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,.12), 0 8px 30px rgba(0,0,0,.12); padding: 14px; }
+  .stage.dark .dash { background: #1b1c20; box-shadow: 0 0 0 1px #2a2b31, 0 8px 30px rgba(0,0,0,.5); }
+  .dash .dt { font: 600 15px var(--sans); color: #2a2b2f; margin: 0 0 10px; display: flex; justify-content: space-between; }
+  .stage.dark .dash .dt { color: #d7d8dc; }
+  .dash .dt i { font: 11px var(--mono); color: #9a9ba1; font-style: normal; }
+  .frame { position: relative; outline: 1.5px dashed var(--signal); outline-offset: 2px; min-width: 60px; min-height: 30px; background: transparent; }
+  .frame iframe { width: 100%; height: 100%; border: 0; display: block; background: transparent; }
+  .dims { position: absolute; right: 0; bottom: -21px; font: 600 10.5px var(--mono); color: var(--signal); white-space: nowrap; cursor: pointer; }
+  .frame.dragging .dims { font-size: 13px; bottom: -23px; }
+  /* drag handles: right edge, bottom edge, corner */
+  .hd { position: absolute; z-index: 3; touch-action: none; }
+  .hd.r { top: 0; right: -9px; width: 12px; height: 100%; cursor: ew-resize; }
+  .hd.b { left: 0; bottom: -9px; height: 12px; width: 100%; cursor: ns-resize; }
+  .hd.rb { right: -11px; bottom: -11px; width: 16px; height: 16px; cursor: nwse-resize; }
+  .hd.r::after, .hd.b::after { content: ''; position: absolute; background: var(--signal); border-radius: 3px; opacity: .55; transition: opacity .12s; }
+  .hd.r::after { left: 4px; top: 50%; width: 4px; height: 28px; margin-top: -14px; }
+  .hd.b::after { top: 4px; left: 50%; height: 4px; width: 28px; margin-left: -14px; }
+  .hd.rb::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0 2px #fff; }
+  .hd:hover::after, .frame.dragging .hd::after { opacity: 1; }
+  .frame.dragging iframe { pointer-events: none; }
+  .dragcover { position: fixed; inset: 0; z-index: 50; }
+  .ghosts { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-top: 28px; }
+  .ghost { height: 150px; border-radius: 3px; background: repeating-linear-gradient(90deg, #eef0f3 0 26px, transparent 26px 34px); background-size: 100% 70%; background-position: bottom; background-repeat: no-repeat; border: 1px solid #eceef1; }
+  .stage.dark .ghost { background-image: repeating-linear-gradient(90deg, #26272c 0 26px, transparent 26px 34px); border-color: #26272c; }
+  .ghost:nth-child(2) { background: radial-gradient(circle at 50% 55%, transparent 38px, #eef0f3 39px 62px, transparent 63px); }
+  .stage.dark .ghost:nth-child(2) { background: radial-gradient(circle at 50% 55%, transparent 38px, #26272c 39px 62px, transparent 63px); }
+  .ctx { position: absolute; left: 14px; top: 10px; z-index: 2; font: 11px var(--mono); color: #6b6c72; display: flex; gap: 8px; align-items: center; }
+  .stage.dark .ctx { color: #6e6f76; }
+  .ctx label { cursor: pointer; display: flex; gap: 5px; align-items: center; }
+
+  /* side panel */
+  .side { position: relative; grid-row: 2 / 4; grid-column: 2; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--ink2); }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .tabs button { flex: 1; background: none; border: 0; padding: 11px 0 9px; color: var(--mute); cursor: pointer; font-weight: 600; font-size: 12px; border-bottom: 2px solid transparent; }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--signal); }
+  .tabs sup { font: 600 9.5px var(--mono); color: var(--signal); margin-left: 3px; }
+  .pane { flex: 1; overflow: auto; padding: 12px 14px; display: none; min-height: 0; }
+  .pane.on { display: block; }
+  .sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .sum div { background: var(--ink3); border-radius: 6px; padding: 8px 10px; }
+  .sum b { display: block; font: 600 17px var(--mono); }
+  .sum span { font-size: 11px; color: var(--mute); }
+  .call { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 7px 0; border-bottom: 1px solid #2a2b31; }
+  .call .n { font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .call .n em { font-style: normal; color: var(--mute); }
+  .call .m { font: 11px var(--mono); color: var(--mute); text-align: right; white-space: nowrap; }
+  .call .a { grid-column: 1 / -1; font: 10.5px var(--mono); color: #6e6f76; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .call .bar2 { grid-column: 1 / -1; height: 3px; background: #2a2b31; border-radius: 2px; overflow: hidden; }
+  .call .bar2 i { display: block; height: 100%; background: var(--info); }
+  .call.err .n { color: var(--fail); }
+  .call.err .bar2 i { background: var(--fail); }
+  .call.uns .n { color: var(--warn); }
+  .call.pend .bar2 i { background: var(--signal); width: 30% !important; animation: slide 1s linear infinite; }
+  @keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
+  .cols { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 12px; }
+  .col { font: 11px var(--mono); background: var(--ink3); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; }
+  .col i { font-style: normal; color: var(--signal); margin-right: 4px; }
+  .col.enc { border-color: var(--signal); }
+  table.rows { border-collapse: collapse; font: 11px var(--mono); width: max-content; }
+  table.rows th, table.rows td { padding: 3px 8px; border-bottom: 1px solid #2a2b31; text-align: left; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  table.rows th { color: var(--mute); position: sticky; top: 0; background: var(--ink2); }
+  .h { font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); margin: 4px 0 6px; }
+  .note { color: var(--mute); font-size: 12px; }
+  textarea { width: 100%; min-height: 220px; background: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 10px; font: 12px var(--mono); resize: vertical; }
+  .f { padding: 9px 0; border-bottom: 1px solid #2a2b31; display: grid; grid-template-columns: 18px 1fr; gap: 0 6px; }
+  .f .ic { font: 700 12px var(--mono); }
+  .f .k { font: 10.5px var(--mono); color: var(--mute); text-transform: uppercase; letter-spacing: .06em; }
+  .f .fx { grid-column: 2; color: var(--mute); font-size: 12px; margin-top: 2px; }
+  .f.ok .ic { color: var(--ok); }
+  .f.fail .ic { color: var(--fail); } .f.warn .ic { color: var(--warn); } .f.info .ic { color: var(--info); } .f.note .ic { color: var(--mute); }
+
+  /* console */
+  .con { position: relative; grid-column: 1; border-top: 1px solid var(--line); background: var(--ink2); display: flex; flex-direction: column; min-height: 0; }
+  .con .ch { display: flex; gap: 14px; padding: 6px 14px; border-bottom: 1px solid var(--line); font: 600 11px var(--mono); color: var(--mute); align-items: center; }
+  .con .ch b { color: var(--text); }
+  .con .cl { overflow: auto; padding: 4px 14px 8px; font: 11.5px var(--mono); }
+  .con .cl div { padding: 2px 0; white-space: pre-wrap; }
+  .lv-error { color: var(--fail); } .lv-warn, .lv-unsupported { color: var(--warn); } .lv-lint { color: var(--info); } .lv-action { color: var(--ok); } .lv-listen, .lv-boot { color: #6e6f76; }
+  /* claude */
+  #p-claude.on { display: flex; flex-direction: column; padding: 0; }
+  .chat { flex: 1; overflow: auto; padding: 14px; min-height: 0; }
+  .chat .u { background: var(--ink3); border-radius: 8px; padding: 8px 11px; margin: 0 0 10px 28px; white-space: pre-wrap; }
+  .chat .ct { margin: 0 0 8px; white-space: pre-wrap; }
+  .chat .ct code, .hello code { font: 11.5px var(--mono); background: var(--ink3); padding: 1px 4px; border-radius: 3px; }
+  .chat .tl { font: 11.5px var(--mono); color: var(--mute); margin: 0 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat .tl i { font-style: normal; color: var(--signal); display: inline-block; width: 16px; }
+  .chat .tl.w { color: var(--text); }
+  .chat .ft { font: 11px var(--mono); color: var(--mute); border-top: 1px solid #2a2b31; padding: 7px 0 0; margin: 4px 0 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .chat .ft.err { color: var(--fail); }
+  .chat .ft .ch2 { color: var(--ok); }
+  .chat .wk { font: 11.5px var(--mono); color: var(--signal); margin: 2px 0 14px; }
+  .chat .wk::after { content: '…'; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: .2; } }
+  .hello h3 { margin: 4px 0 6px; font-size: 15px; }
+  .hello p { color: var(--mute); margin: 0 0 12px; }
+  .chips { display: flex; flex-direction: column; gap: 6px; }
+  .chip { text-align: left; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; cursor: pointer; color: var(--text); }
+  .chip:hover { border-color: var(--signal); }
+  .chip small { color: var(--mute); }
+  .composer { border-top: 1px solid var(--line); padding: 10px 12px 12px; background: var(--ink2); }
+  .composer textarea { min-height: 64px; max-height: 200px; font: 13px/1.4 var(--sans); padding: 9px 10px; resize: none; }
+  .composer textarea:focus { outline: none; border-color: var(--signal); }
+  .composer .row { display: flex; gap: 6px; margin-top: 7px; align-items: center; }
+  .atts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
+  .atts:empty { display: none; }
+  .att { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font: 11.5px var(--sans); background: var(--ink3); border: 1px solid var(--line); border-radius: 5px; padding: 3px 4px 3px 7px; }
+  .att img { width: 22px; height: 22px; object-fit: cover; border-radius: 3px; }
+  .att span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+  .att small { color: var(--mute); }
+  .att button { background: none; border: 0; color: var(--mute); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 3px; }
+  .att.up { opacity: .6; }
+  .chat .u .atts { margin: 6px 0 0; }
+  .chat .u .att { background: var(--ink2); }
+  #p-claude.drop .composer { outline: 2px dashed var(--signal); outline-offset: -4px; }
+  .composer .row .btn { white-space: nowrap; }
+  .composer .row .hint { font: 10.5px var(--mono); color: #6e6f76; }
+  .btn.go { background: var(--signal); border-color: var(--signal); color: #1a1205; font-weight: 600; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .tabs .ai { color: var(--signal); }
+  /* publish */
+  .pub { position: fixed; inset: 0; background: rgba(8,9,11,.55); display: none; z-index: 20; }
+  .pub.on { display: block; }
+  .pub .panel { position: absolute; right: 0; top: 0; bottom: 0; width: min(520px, 100vw); background: var(--ink2); border-left: 1px solid var(--line); display: flex; flex-direction: column; box-shadow: -20px 0 50px rgba(0,0,0,.35); }
+  .pub .ph { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .pub .ph h2 { margin: 0; font-size: 15px; flex: 1; }
+  .pub .ph .x { background: none; border: 0; color: var(--mute); font-size: 20px; cursor: pointer; line-height: 1; }
+  .pub .pb { flex: 1; overflow: auto; padding: 16px 18px; }
+  .pub .pf { border-top: 1px solid var(--line); padding: 12px 18px; display: flex; gap: 8px; align-items: center; }
+  .podsite { display: grid; grid-template-columns: 3fr 2fr; gap: 10px; }
+  .podsite label.fld { margin-bottom: 4px; }
+  .podhint { margin: 0 0 14px; }
+  label.fld { display: block; margin: 0 0 12px; }
+  label.fld span { display: block; font: 600 11px var(--mono); color: var(--mute); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 5px; }
+  .pub input[type=text], .pub input[type=password], .pub select { width: 100%; max-width: none; background: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  .pub input:focus { outline: none; border-color: var(--signal); }
+  .pub .who { display: flex; gap: 10px; align-items: center; background: var(--ink3); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+  .pub .who div { flex: 1; min-width: 0; }
+  .pub .who b { display: block; }
+  .pub .who small { color: var(--mute); font: 11px var(--mono); }
+  .pub .who a { color: var(--mute); cursor: pointer; font-size: 12px; text-decoration: underline; }
+  .ck { display: grid; grid-template-columns: 20px 1fr; gap: 1px 8px; padding: 9px 0; border-bottom: 1px solid #2a2b31; }
+  .ck .ic { font: 700 13px var(--mono); }
+  .ck.ok .ic { color: var(--ok); } .ck.fail .ic { color: var(--fail); } .ck.warn .ic { color: var(--warn); } .ck.run .ic { color: var(--mute); }
+  .ck .d { grid-column: 2; color: var(--mute); font-size: 12px; }
+  .ck .fx { grid-column: 2; font-size: 12px; color: var(--text); margin-top: 3px; }
+  .ck.fail .fx::before { content: '→ '; color: var(--fail); } .ck.warn .fx::before { content: '→ '; color: var(--warn); }
+  .done { text-align: center; padding: 20px 0; }
+  .done .big { font-size: 34px; color: var(--ok); }
+  .done a.btn { display: inline-block; margin-top: 12px; text-decoration: none; }
+  .err { color: var(--fail); margin: 8px 0; font-size: 12.5px; }
+  .btn.pubbtn { background: var(--signal); border-color: var(--signal); color: #1a1205; font-weight: 600; }
+  .pub textarea { width: 100%; min-height: 64px; resize: vertical; background: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; color: inherit; font: inherit; box-sizing: border-box; }
+  .pub textarea:focus { outline: none; border-color: var(--signal); }
+  /* icons */
+  .gi { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; flex: none; }
+  .btn .gi, .lnk .gi { margin-right: 3px; }
+  .btn.sm { padding: 3px 9px; font-size: 12px; }
+  .lnk { color: var(--signal); text-decoration: none; white-space: nowrap; }
+  .lnk:hover { text-decoration: underline; }
+  /* sync badges */
+  .syb { display: inline-flex; align-items: center; gap: 4px; font: 600 10.5px var(--mono); padding: 2px 7px 2px 5px; border-radius: 99px; white-space: nowrap; border: 1px solid transparent; }
+  .syb.c { padding: 0; border: 0; background: none !important; }
+  .syb.ok { color: var(--ok); background: rgba(63,182,139,.12); }
+  .syb.mod { color: var(--warn); background: rgba(227,179,65,.12); }
+  .syb.pull { color: var(--info); background: rgba(90,167,232,.13); }
+  .syb.div { color: #c792ea; background: rgba(199,146,234,.13); }
+  .syb.bad { color: var(--fail); background: rgba(242,101,77,.12); }
+  .syb.none { color: var(--mute); border-color: var(--line); }
+  /* app picker */
+  .picker { position: relative; flex: 0 1 auto; min-width: 0; }
+  .pickbtn { display: flex; align-items: center; gap: 7px; max-width: 300px; background: var(--ink3); border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; cursor: pointer; }
+  .pickbtn:hover, .pickbtn[aria-expanded=true] { border-color: var(--mute); }
+  .pickbtn .pn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .pickbtn .pv, .picklist .pv { font: 11px var(--mono); color: var(--mute); white-space: nowrap; }
+  .pickbtn .cv { color: var(--mute); }
+  .picklist { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: min(440px, 92vw); max-height: min(70vh, 560px); overflow: auto; background: var(--ink2); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 16px 40px rgba(0,0,0,.45); padding: 4px; }
+  .picklist .pr { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 7px 9px; border-radius: 5px; cursor: pointer; }
+  .picklist .pr:hover, .picklist .pr.hi { background: var(--ink3); }
+  .picklist .pr.on .pn { color: var(--signal); }
+  .picklist .pn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pleg { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; padding: 8px 6px 4px; border-top: 1px solid var(--line); margin-top: 4px; }
+  /* versions: a timeline, newest on top */
+  #p-versions .h .gi { vertical-align: -3px; }
+  .tl { position: relative; margin: 12px 0 6px; padding-left: 30px; }
+  .tl svg.graph { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; fill: none; stroke-width: 2.2; stroke-linecap: round; }
+  .tev { position: relative; padding: 4px 0 16px; }
+  .tev .lab { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+  .tev.mod .lab { color: var(--warn); }
+  .tev.pull .lab { color: var(--info); }
+  .tev.side { opacity: .78; }
+  /* pictures: a target to rest on, then a large before/after with the changed areas marked */
+  .peek { display: inline-flex; align-items: center; gap: 6px; font: 600 11.5px var(--sans); color: var(--mute); padding: 3px 9px 3px 5px; border: 1px dashed var(--line); border-radius: 5px; cursor: zoom-in; white-space: nowrap; user-select: none; }
+  .peek:hover, .peek:focus-visible { color: var(--text); border-color: var(--mute); outline: none; }
+  .tgt { display: inline-block; width: 16px; height: 12px; border: 1.5px solid currentColor; border-radius: 2px; background: rgba(255,152,34,.08); position: relative; flex: none; }
+  .tgt::after { content: ''; position: absolute; left: 4px; top: 2.5px; width: 5px; height: 4px; border: 1.5px solid var(--signal); border-radius: 1px; background: rgba(255,152,34,.18); }
+  .peekrow { margin: 10px 0 12px; display: flex; justify-content: center; }
+  .peekpop { position: fixed; z-index: 60; background: var(--ink2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; box-shadow: 0 24px 60px rgba(0,0,0,.55); opacity: 0; transform: scale(.97); transition: opacity .14s ease, transform .14s ease; }
+  .peekpop.on { opacity: 1; transform: none; }
+  .pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .pgrid.one { grid-template-columns: 1fr; }
+  .pgrid figure { margin: 0; }
+  .pimg { position: relative; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); background: #fff; }
+  .pimg img { display: block; width: 100%; }
+  .pgrid figcaption { font: 11px var(--mono); color: var(--mute); text-align: center; margin-top: 6px; }
+  .pb figcaption::before { content: 'BEFORE · '; } .pa figcaption::before { content: 'AFTER · '; }
+  .pgrid.one .pa figcaption::before { content: ''; }
+  .cbox { position: absolute; border: 2px solid var(--signal); background: rgba(255,152,34,.1); border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 0 0 9999px rgba(10,10,14,.18); pointer-events: none; animation: cbox .5s ease-out; }
+  .cbox ~ .cbox { box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+  .cbox.faint { border: 1.5px dashed rgba(255,255,255,.75); background: transparent; box-shadow: none; }
+  .pnote .fnote { color: var(--mute); opacity: .8; }
+  .cbox.all { inset: 4px !important; width: auto !important; height: auto !important; box-shadow: none; background: transparent; border-style: dashed; }
+  @keyframes cbox { from { transform: scale(1.12); opacity: 0; } to { transform: none; opacity: 1; } }
+  .pnote { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 18px; margin-top: 8px; font-size: 12px; color: var(--mute); }
+  @media (prefers-reduced-motion: reduce) { .peekpop, .cbox { transition: none; animation: none; } }
+  .warnbox { display: grid; grid-template-columns: 18px 1fr; gap: 8px; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid rgba(227,179,65,.45); background: rgba(227,179,65,.08); border-radius: 7px; font-size: 12.5px; color: var(--text); }
+  .warnbox > .gi { color: var(--warn); margin-top: 1px; }
+  .warnbox b { display: block; color: var(--warn); margin-bottom: 3px; }
+  .warnbox ul { list-style: none; margin: 7px 0; padding: 0; display: grid; gap: 4px; }
+  .warnbox li { display: flex; align-items: baseline; gap: 7px; }
+  .warnbox li .tg { flex: none; }
+  .tev .m { color: var(--mute); font: 11px var(--mono); margin-top: 2px; }
+  .tev .w, .vcard .w { font-size: 13px; overflow-wrap: anywhere; margin-top: 3px; }
+  .vh { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tg { display: inline-flex; align-items: center; gap: 4px; font: 600 12px var(--mono); color: var(--signal); background: rgba(255,152,34,.1); border: 1px solid rgba(255,152,34,.3); border-radius: 4px; padding: 1px 7px 1px 5px; }
+  .here { display: inline-flex; align-items: center; gap: 4px; font: 600 10.5px var(--mono); color: var(--ok); }
+  .vr { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 5px; }
+  .st { display: inline-flex; align-items: center; gap: 4px; font: 11px var(--mono); color: var(--mute); white-space: nowrap; }
+  .st b, .fs b { font-weight: 600; }
+  .pl { color: var(--ok); } .mi { color: var(--fail); }
+  .th { display: block; width: 100%; max-width: 320px; margin: 8px 0 0; border-radius: 5px; border: 1px solid var(--line); cursor: zoom-in; background: #fff; }
+  .va { display: flex; gap: 6px; margin-top: 8px; }
+  .foot { margin-top: 4px; }
+  .foot code, #p-versions code { overflow-wrap: anywhere; word-break: break-all; }
+  /* exact changes */
+  .fl { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; margin: 6px 0 10px; }
+  .fd + .fd { border-top: 1px solid var(--line); }
+  .fd summary { display: flex; align-items: center; gap: 7px; padding: 7px 9px; cursor: pointer; list-style: none; font-size: 12px; }
+  .fd summary::-webkit-details-marker { display: none; }
+  .fd summary:hover { background: var(--ink3); }
+  .fd .fp { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+  .fd .fs { display: inline-flex; gap: 6px; font: 11px var(--mono); }
+  .gi.g { color: var(--ok); } .gi.r { color: var(--fail); } .gi.a { color: var(--warn); }
+  .dh { background: var(--ink); border-top: 1px solid var(--line); font: 11px/1.5 var(--mono); padding: 4px 0; max-height: 420px; overflow: auto; }
+  .dh .hk { color: var(--info); padding: 4px 10px 2px; display: flex; align-items: center; gap: 5px; }
+  .dh .dl { white-space: pre-wrap; word-break: break-all; padding: 0 10px 0 26px; position: relative; color: #b4b5bb; }
+  .dh .dl i { position: absolute; left: 10px; font-style: normal; }
+  .dh .dl.p { background: rgba(63,182,139,.12); color: #c9f0dd; } .dh .dl.p i { color: var(--ok); }
+  .dh .dl.m { background: rgba(242,101,77,.12); color: #f6cfc7; } .dh .dl.m i { color: var(--fail); }
+  .ba { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 14px; }
+  .ba figure { margin: 0; }
+  .ba img { display: block; width: 100%; border-radius: 5px; border: 1px solid var(--line); background: #fff; }
+  .ba figcaption { font: 11px var(--mono); color: var(--mute); text-align: center; margin-top: 4px; }
+  .ba .noimg { aspect-ratio: 1200 / 780; border: 1px dashed var(--line); border-radius: 5px; display: grid; place-items: center; color: var(--mute); font-size: 11px; }
+  .dt { margin: 8px 0 6px; padding-left: 18px; font-size: 12.5px; }
+  .dt li { margin: 2px 0; }
+  .draft { margin: 14px 0 0; }
+  .draft .h { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .fwrap > summary { cursor: pointer; color: var(--mute); font-size: 12px; display: flex; align-items: center; gap: 5px; }
+  .by { font-style: normal; text-transform: none; letter-spacing: 0; color: #c792ea; font-weight: 500; margin-left: 6px; }
+  .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--line); border-top-color: var(--signal); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; margin-right: 7px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .slide .sh h3 { display: flex; align-items: center; gap: 7px; }
+  .slide .steps .i .gi { width: 13px; height: 13px; }
+  /* go back: slides in over the side panel (the wrap clips it, so the parked panel never widens the page) */
+  .slidewrap { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 6; }
+  .slide { position: absolute; inset: 0; pointer-events: auto; background: var(--ink2); border-left: 1px solid var(--line); display: flex; flex-direction: column;
+    transform: translateX(100%); visibility: hidden; transition: transform .26s cubic-bezier(.2,.8,.2,1), visibility 0s linear .26s; box-shadow: -18px 0 40px rgba(0,0,0,.35); }
+  .slide.on { transform: none; visibility: visible; transition: transform .26s cubic-bezier(.2,.8,.2,1), visibility 0s; }
+  .slide .sh { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .slide .sh h3 { margin: 0; font-size: 14px; flex: 1; }
+  .slide .sh .x { background: none; border: 0; color: var(--mute); font-size: 20px; cursor: pointer; line-height: 1; }
+  .slide .sb { flex: 1; overflow: auto; padding: 16px; }
+  .slide .sf { border-top: 1px solid var(--line); padding: 12px 16px; display: flex; gap: 8px; align-items: center; }
+  .slide .vcard { background: var(--ink3); border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; }
+  .slide .vcard .n { font: 600 20px var(--mono); color: var(--signal); }
+  .slide .vcard .w { margin: 6px 0 4px; font-size: 13px; overflow-wrap: anywhere; }
+  .slide .vcard .m { color: var(--mute); font: 11px var(--mono); }
+  .slide .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .slide .steps li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; font-size: 12.5px; }
+  .slide .steps li b { display: block; margin-bottom: 2px; }
+  .slide .steps li span { color: var(--mute); }
+  .slide .steps .i { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font: 600 11px var(--mono); color: var(--mute); }
+  @media (prefers-reduced-motion: reduce) { .slide, .slide.on { transition: none; } }
+  /* stage tools, stress pill, live dot */
+  .ctx .tool { background: rgba(255,255,255,.7); border: 1px solid rgba(0,0,0,.12); border-radius: 4px; padding: 2px 8px; font: 11px var(--mono); color: #3a3b40; cursor: pointer; }
+  .ctx .tool:hover { border-color: var(--signal); color: #000; }
+  .stage.dark .ctx .tool { background: #1b1c20; border-color: #2a2b31; color: #c9cacf; }
+  .spill { font: 600 11px var(--mono); color: #111; background: var(--warn); border-radius: 10px; padding: 2px 9px; cursor: pointer; white-space: nowrap; }
+  .live { font: 11px var(--mono); color: var(--mute); }
+  .live i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 5px; vertical-align: 0; }
+  .live.off i { background: var(--mute); }
+  .live.flash i { box-shadow: 0 0 0 4px rgba(64,192,120,.35); }
+  /* side-pane widgets */
+  .opts { display: grid; gap: 6px; margin: 8px 0 12px; }
+  .opt { display: grid; grid-template-columns: 18px 1fr; gap: 2px 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  .opt:hover { border-color: #3a3b42; }
+  .opt.on { border-color: var(--signal); background: rgba(255,140,40,.06); }
+  .opt input { margin: 2px 0 0; }
+  .opt small { grid-column: 2; color: var(--mute); font-size: 11.5px; }
+  .evs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 14px; }
+  .ev { font: 11px var(--mono); padding: 3px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--mute); }
+  .ev.yes { border-color: var(--ok); color: var(--ok); }
+  .vals { max-height: 190px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 6px 0 8px; }
+  .vals label { display: flex; gap: 6px; align-items: center; padding: 2px 0; font-size: 12.5px; cursor: pointer; }
+  .verdict { margin: 10px 0; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); font-size: 12.5px; }
+  .verdict.ok { border-color: var(--ok); }
+  .verdict.bad { border-color: var(--fail); }
+  .verdict b { display: block; margin-bottom: 3px; }
+  .verdict { overflow-wrap: anywhere; }
+  .verdict code { font: 11px var(--mono); }
+  /* board: all sizes / stress test */
+  .board { position: fixed; inset: 0; z-index: 40; background: rgba(8,9,11,.82); display: none; flex-direction: column; }
+  .board.on { display: flex; }
+  .board .bh { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--ink2); }
+  .board .bh h2 { margin: 0; font-size: 15px; }
+  .board .bh .note { flex: 1; }
+  .board .bh .x { background: none; border: 0; color: var(--mute); font-size: 22px; cursor: pointer; }
+  .board .grid { flex: 1; overflow: auto; padding: 20px; display: flex; flex-wrap: wrap; gap: 18px; align-content: flex-start; }
+  .card { background: var(--ink2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .card.bad { border-color: var(--fail); }
+  .card.ok { border-color: #2f5c43; }
+  .card.warn { border-color: #6b5a22; }
+  .card .ch2 { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+  .card .ch2 b { font-weight: 600; }
+  .card .ch2 span { font: 11px var(--mono); color: var(--mute); }
+  .card .vw { position: relative; overflow: hidden; border-radius: 3px; background: #fff; }
+  .card .vw.dark { background: #1b1c20; }
+  .card .vw iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; background: transparent; }
+  .card .res { font-size: 12px; min-height: 18px; }
+  .card .res.fail { color: var(--fail); }
+  .card .res.ok { color: var(--ok); }
+  .card .res.wait { color: var(--mute); }
+  .board .sumline { font: 600 13px var(--sans); }
+  @media (max-width: 900px) { .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr 320px 120px; } .side { grid-row: 3; grid-column: 1; } .con { grid-row: 4; } .bar { flex-wrap: wrap; padding: 8px; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="bar">
+    <div class="brand"><b>{</b>dataapp<b>}</b> <span>workbench</span></div>
+    <div class="picker" id="picker"><button class="pickbtn" id="pickbtn" aria-haspopup="listbox" aria-expanded="false"></button><div class="picklist" id="picklist" role="listbox" hidden></div></div>
+    <select id="src" title="Data the simulator feeds it"></select>
+    <div class="seg" id="size"></div>
+    <div class="seg" id="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div>
+    <div class="seg" id="mode"><button data-v="authoring">Authoring</button><button data-v="viewing">Viewing</button></div>
+    <div class="sp"></div>
+    <span class="spill" id="spill" title="The app is getting stress data. Click to go back to normal data." style="display:none"></span>
+    <span class="ready" id="ready"></span>
+    <span class="pill" id="doc" title="dataapp doctor"></span>
+    <button class="btn" id="reload" title="Reload the app (R)">↻ Reload</button>
+    <button class="btn pubbtn" id="pubopen" title="Check your Tableau site and publish this app as a new version"><svg class="gi" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.5V2M4.6 5.4 8 2l3.4 3.4M2.5 10v3.5h11V10"/></svg> Publish</button>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="ctx"><label><input type="checkbox" id="ctx" checked> on a dashboard</label>
+      <button class="tool" id="allsizes" title="See the app at every size, light and dark, at once">▦ All sizes</button>
+      <button class="tool" id="stresstest" title="Run the app against empty, null, huge and odd data, and a slow site">⚡ Stress test</button></div>
+    <div class="dash" id="dash">
+      <div class="dt" id="dt">Operations Overview <i>Tableau Cloud · simulated</i></div>
+      <div class="frame" id="frame"><span class="dims" id="dims" title="Click to type a size"></span><iframe id="ifr" title="data app"></iframe><i class="hd r" data-d="r" title="Drag to resize"></i><i class="hd b" data-d="b" title="Drag to resize"></i><i class="hd rb" data-d="rb" title="Drag to resize (Shift snaps to 10 px)"></i></div>
+      <div class="ghosts" id="ghosts"><div class="ghost"></div><div class="ghost"></div></div>
+    </div>
+  </div>
+
+  <div class="side"><i class="split v" id="splitv" title="Drag to resize · double-click to reset"></i>
+    <div class="tabs" id="tabs">
+      <button data-t="claude" class="on"><span class="ai">✦</span> Claude</button>
+      <button data-t="calls">Calls<sup id="tc"></sup></button>
+      <button data-t="data">Data</button>
+      <button data-t="dash" title="Fire dashboard filters, refreshes and selections at the app">Dashboard</button>
+      <button data-t="settings">Settings</button>
+      <button data-t="doctor">Doctor<sup id="td"></sup></button>
+      <button data-t="security">Security<sup id="tsec"></sup></button>
+      <button data-t="versions" title="Every published version: when, who, what changed. Go back to any of them"><svg class="gi" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.6 8a5.4 5.4 0 1 0 1.6-3.8"/><path d="M2.4 2.6v2.6H5"/><path d="M8 5.2v3l2 1.3"/></svg> Versions<sup id="tver"></sup></button>
+    </div>
+    <div class="pane on" id="p-claude">
+      <div class="chat" id="chat"></div>
+      <div class="composer">
+        <div class="atts" id="atts"></div>
+        <textarea id="ask" placeholder="Tell Claude what to change. Enter sends. Drop or paste files and screenshots here." spellcheck="true"></textarea>
+        <input type="file" id="attfile" multiple hidden>
+        <div class="row">
+          <button class="btn" id="attach" title="Attach files: images, PDFs, CSV, JSON, Markdown, code, or a .zip of them">📎</button>
+          <button class="btn" id="attshot" title="Attach a screenshot of the app as the preview shows it now">📷 Preview</button>
+          <button class="btn" id="newchat" title="Start a fresh conversation">New chat</button>
+          <button class="btn" id="undo" title="Put the files back as they were before Claude's last change">Undo</button>
+          <span class="sp"></span>
+          <button class="btn go" id="send">Send</button>
+        </div>
+      </div>
+    </div>
+    <div class="pane" id="p-calls"></div>
+    <div class="pane" id="p-data"></div>
+    <div class="pane" id="p-dash"></div>
+    <div class="pane" id="p-settings"></div>
+    <div class="pane" id="p-doctor"></div>
+    <div class="pane" id="p-security"></div>
+    <div class="pane" id="p-versions"></div>
+    <div class="slidewrap"><div class="slide" id="vslide" role="dialog" aria-modal="false" aria-labelledby="vslideh">
+      <div class="sh"><h3 id="vslideh">Go back</h3><button class="x" id="vslidex" title="Close (Esc)">×</button></div>
+      <div class="sb" id="vslideb"></div>
+      <div class="sf" id="vslidef"></div>
+    </div></div>
+  </div>
+
+  <div class="con"><i class="split h" id="splith" title="Drag to resize · double-click to reset"></i>
+    <div class="ch"><span>Console</span><span id="cc"></span><span class="sp"></span><span class="live off" id="live" title="Saving a file in the app folder reloads the preview"><i></i>live reload</span><span style="cursor:pointer" id="clr">clear</span></div>
+    <div class="cl" id="cl"></div>
+  </div>
+</div>
+
+<div class="board" id="board">
+  <div class="bh"><h2 id="boardh"></h2><span class="note" id="boardn"></span><span class="sumline" id="boards"></span><button class="btn" id="boardr">Run again</button><button class="x" id="boardx" title="Close (Esc)">×</button></div>
+  <div class="grid" id="boardg"></div>
+</div>
+
+<div class="peekpop" id="peekpop" hidden></div>
+
+<div class="pub" id="pub">
+  <div class="panel">
+    <div class="ph"><h2 id="pubh">Publish to Tableau Cloud</h2><button class="x" id="pubx" title="Close (Esc)">×</button></div>
+    <div class="pb" id="pubb"></div>
+    <div class="pf" id="pubf"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var SIZES = { strip: [1100, 56, 'Strip'], tile: [560, 260, 'Tile'], wall: [1200, 780, 'Full'], phone: [390, 720, 'Phone'], custom: [700, 400, 'Custom'] };
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var nf = new Intl.NumberFormat('en-US');
+  var st = Object.assign({ app: '', src: '', size: 'tile', theme: 'light', mode: 'authoring', ctx: '1', stress: '', slow: '' }, Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
+  // stress data the simulator can hand the app instead of the real rows
+  var STRESS = {
+    empty: ['No rows', 'A filter on the dashboard excluded everything. The most common blank-tile bug.'],
+    one: ['One row', 'Scales, averages and "vs. last period" with nothing to compare to.'],
+    nulls: ['Nulls', 'A quarter of the values missing, and the first row entirely empty.'],
+    long: ['Long text', 'Long labels with accents, Chinese, Arabic (right to left) and emoji.'],
+    extreme: ['Extreme values', 'Zero, negatives, a billion, tiny decimals, and dates in 1900 and 2099.'],
+    big: ['100,000 rows', 'Enterprise size: 100k rows and about 1,000 values per text column.']
+  };
+  var pendingNote = null, watched = '';
+  var listening = {}, dashState = { filter: null, verdict: null, fired: [] };
+  // a dragged size lives in the link (#w=&h=) and in this browser, so Custom comes back
+  (function () {
+    var w = +st.w, h = +st.h, saved = (function () { try { return JSON.parse(localStorage.getItem('dataapp.customSize') || 'null'); } catch (e) { return null; } })();
+    if (w > 0 && h > 0) SIZES.custom = [w, h, 'Custom'];
+    else if (saved && saved[0] > 0) SIZES.custom = [saved[0], saved[1], 'Custom'];
+  })();
+  var meta = null, calls = [], con = [], boot = 0, readyMs = null;
+
+  function save() { location.replace('#' + new URLSearchParams(st).toString()); }
+  function ls(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || 'null'); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
+
+  // the simulator in the iframe asks for settings here (same origin)
+  window.dataappWorkbench = {
+    settingsFor: function (app) { return Object.assign({}, ls('dataapp.settings.' + app) || {}, { theme: st.theme }); },
+    saveSettings: function (app, s) { var c = Object.assign({}, s); delete c.theme; ls('dataapp.settings.' + app, c); renderSettings(); }
+  };
+
+  function seg(id, key, opts) {
+    var el = $(id);
+    if (opts) el.innerHTML = opts.map(function (o) { return '<button data-v="' + o[0] + '">' + o[1] + '</button>'; }).join('');
+    el.onclick = function (e) { var b = e.target.closest('button'); if (!b) return; st[key] = b.dataset.v; save(); paintSegs(); if (key === 'size') { sizeFrame(); sizeChanged(); } else load(); };
+  }
+  function paintSegs() {
+    [['size', 'size'], ['theme', 'theme'], ['mode', 'mode']].forEach(function (p) {
+      [].forEach.call($(p[0]).children, function (b) { b.classList.toggle('on', b.dataset.v === st[p[1]]); });
+    });
+    $('stage').classList.toggle('dark', st.theme === 'dark');
+  }
+  function sizeFrame() {
+    var s = SIZES[st.size] || SIZES.tile, f = $('frame');
+    f.style.width = s[0] + 'px'; f.style.height = s[1] + 'px';
+    var strip = st.size === 'strip' || (st.size === 'custom' && s[1] < 120);
+    var big = st.size === 'wall' || st.size === 'phone' || (st.size === 'custom' && (s[0] > 1000 || s[1] > 600));
+    $('ghosts').style.display = st.ctx === '1' && !big ? '' : 'none';
+    $('dt').style.display = st.ctx === '1' ? '' : 'none';
+    $('dash').style.padding = st.ctx === '1' ? '' : '0';
+    $('ghosts').style.gridTemplateColumns = strip ? '2fr 1fr' : '1fr';
+    dims();
+  }
+  function dims() { var f = $('frame'); $('dims').textContent = f.offsetWidth + ' × ' + f.offsetHeight; }
+  new ResizeObserver(dims).observe($('frame'));
+
+  // ------------------------------------------------- drag the canvas to size it
+  function setCustom(w, h) {
+    w = Math.max(60, Math.min(4000, Math.round(w))); h = Math.max(30, Math.min(4000, Math.round(h)));
+    SIZES.custom = [w, h, 'Custom'];
+    st.size = 'custom'; st.w = String(w); st.h = String(h);
+    try { localStorage.setItem('dataapp.customSize', JSON.stringify([w, h])); } catch (e) {}
+    var f = $('frame'); f.style.width = w + 'px'; f.style.height = h + 'px';
+  }
+  [].forEach.call(document.querySelectorAll('#frame .hd'), function (hd) {
+    hd.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      var f = $('frame'), dir = hd.dataset.d, cover = document.createElement('div');
+      cover.className = 'dragcover'; cover.style.cursor = getComputedStyle(hd).cursor;
+      document.body.appendChild(cover);
+      f.classList.add('dragging');
+      var w = f.offsetWidth, h = f.offsetHeight;
+      function move(ev) {
+        var r = f.getBoundingClientRect(), stage = $('stage');
+        // the dashboard is centered, so its right edge moves half as far as the width; double the step to keep the edge under the pointer
+        var centered = $('dash').offsetWidth < stage.clientWidth - 56;
+        if (dir !== 'b') w += (ev.clientX - r.right) * (centered ? 2 : 1);
+        if (dir !== 'r') h += ev.clientY - r.bottom;
+        var sw = w, sh = h;
+        if (ev.shiftKey) { sw = Math.round(w / 10) * 10; sh = Math.round(h / 10) * 10; }
+        setCustom(sw, sh);
+        w = Math.max(60, w); h = Math.max(30, h);
+      }
+      function up() {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+        cover.remove(); f.classList.remove('dragging');
+        save(); paintSegs(); sizeFrame(); sizeChanged();
+      }
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    });
+  });
+  // click the size readout to type an exact size, e.g. 800x450
+  $('dims').onclick = function () {
+    var f = $('frame'), v = prompt('Size in pixels (width x height)', f.offsetWidth + ' x ' + f.offsetHeight);
+    var m = v && v.match(/(\d+)\s*[x×,*\s]\s*(\d+)/i);
+    if (!m) return;
+    setCustom(+m[1], +m[2]); save(); paintSegs(); sizeFrame(); sizeChanged();
+  };
+  // the Claude starter chips quote the current size; refresh them while the chat is empty
+  function sizeChanged() { try { if (!chat().items.length) renderChat(); } catch (e) {} }
+
+  // ------------------------------------------------------------- load an app
+  function runUrl(o) {
+    var q = new URLSearchParams({ mode: o.mode || st.mode, src: st.src });
+    if (o.stress) q.set('stress', o.stress);
+    if (o.slow) q.set('slow', o.slow);
+    if (o.theme) q.set('set.theme', o.theme);
+    return '/run/' + encodeURIComponent(st.app) + '/index.html?' + q;
+  }
+  function load() {
+    calls = []; con = pendingNote ? [pendingNote] : []; pendingNote = null; readyMs = null; boot = performance.now(); listening = {}; dashState.filter = null; dashState.verdict = null;
+    renderCalls(); renderCon(); $('ready').innerHTML = 'loading…';
+    $('ifr').src = runUrl({ stress: st.stress, slow: st.slow });
+    var sp = $('spill'), lbl = (STRESS[st.stress] || [''])[0] + (st.slow ? (st.stress ? ' + ' : '') + 'slow site' : '');
+    sp.style.display = lbl ? '' : 'none'; sp.textContent = '⚡ ' + lbl + ' ×';
+    renderDash();
+  }
+  function pickApp(name) {
+    st.app = name; save();
+    if (watched !== name) { watched = name; watchApp(); }
+    fetch('/api/app?app=' + encodeURIComponent(name)).then(function (r) { return r.json(); }).then(function (m) {
+      meta = m;
+      if (!m.sources.some(function (s) { return s.id === st.src; })) st.src = (m.sources.find(function (s) { return s.kind === 'csv' || s.kind === 'hyper'; }) || m.sources[0] || {}).id || '';
+      $('src').innerHTML = m.sources.map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === st.src ? ' selected' : '') + '>' + esc(s.label) + '</option>'; }).join('');
+      save(); renderDoctor(); renderSettings(); renderData(); load(); renderChat(); renderVersions();
+    });
+  }
+
+  // ------------------------------------------------------------- messages from the simulator
+  window.addEventListener('message', function (e) {
+    var m = e.data; if (!m || !m.dataapp) return;
+    if (e.source !== $('ifr').contentWindow) return boardMessage(e.source, m);
+    if (m.type === 'listen') { listening[m.event] = true; renderDash(); }
+    if (m.type === 'fired') { dashState.fired.push(m); }
+    if (m.type === 'call') { calls.push({ id: m.id, api: m.api, args: m.args, t: m.t, pend: true }); renderCalls(); }
+    else if (m.type === 'done') {
+      var c = calls.find(function (x) { return x.id === m.id; });
+      if (c) { c.pend = false; c.ms = m.ms; c.rows = m.rows; c.error = m.error; }
+      if (m.error) con.push({ lv: 'error', text: c.api + ' rejected: ' + m.error });
+      renderCalls(); renderCon();
+    }
+    else if (m.type === 'idle') {
+      if (readyMs == null) { readyMs = performance.now() - boot; }
+      $('ready').innerHTML = 'ready in <b>' + nf.format(Math.round(readyMs)) + ' ms</b>';
+    }
+    else if (m.type === 'settings') renderSettings(m.settings);
+    else if (m.type === 'unsupported') { calls.push({ api: m.api, uns: true, pend: false }); con.push({ lv: 'unsupported', text: m.api + ' is not simulated yet: the app called it and got a rejection.' }); renderCalls(); renderCon(); }
+    else { con.push({ lv: m.type, text: m.text || (m.type === 'boot' ? 'sim booted · ' + m.mode + ' · ' + (m.src || 'app data') : JSON.stringify(m)) }); renderCon(); }
+  });
+
+  function renderCalls() {
+    var reads = calls.filter(function (c) { return /Data|Pages|getPage/.test(c.api) && !c.pend && !c.error; });
+    var rows = reads.reduce(function (a, c) { return a + (/getPageAsync|getAllPagesAsync|DataAsync$/.test(c.api) ? (c.rows || 0) : 0); }, 0);
+    var max = Math.max.apply(null, calls.map(function (c) { return c.ms || 0; }).concat([1]));
+    var errs = calls.filter(function (c) { return c.error || c.uns; }).length;
+    $('tc').textContent = calls.length || '';
+    $('p-calls').innerHTML =
+      '<div class="sum"><div><b>' + calls.length + '</b><span>API calls</span></div><div><b>' + nf.format(rows) + '</b><span>rows read</span></div>' +
+      '<div><b style="color:' + (errs ? 'var(--fail)' : 'inherit') + '">' + errs + '</b><span>rejected</span></div></div>' +
+      (calls.length ? calls.map(function (c) {
+        return '<div class="call' + (c.error ? ' err' : '') + (c.uns ? ' uns' : '') + (c.pend ? ' pend' : '') + '">' +
+          '<div class="n">' + (function (a) { var i = a.lastIndexOf('.'); return '<em>' + esc(a.slice(0, i + 1)) + '</em>' + esc(a.slice(i + 1)); })(c.api) + '</div>' +
+          '<div class="m">' + (c.uns ? 'not simulated' : c.pend ? '…' : (c.rows != null ? nf.format(c.rows) + ' rows · ' : '') + (c.ms != null ? c.ms.toFixed(c.ms < 10 ? 1 : 0) + ' ms' : '')) + '</div>' +
+          (c.args && c.args !== '[]' ? '<div class="a">' + esc(c.args) + '</div>' : '') +
+          '<div class="bar2"><i style="width:' + Math.max(2, (c.ms || 0) / max * 100) + '%"></i></div></div>';
+      }).join('') : '<p class="note">No calls yet.</p>');
+  }
+  function renderCon() {
+    var n = { error: 0, warn: 0, lint: 0 };
+    con.forEach(function (c) { if (c.lv === 'error') n.error++; else if (c.lv === 'warn' || c.lv === 'unsupported') n.warn++; else if (c.lv === 'lint') n.lint++; });
+    $('cc').innerHTML = '<b style="color:' + (n.error ? 'var(--fail)' : 'inherit') + '">' + n.error + '</b> errors · <b>' + n.warn + '</b> warnings · <b>' + n.lint + '</b> hints';
+    $('cl').innerHTML = con.map(function (c) { return '<div class="lv-' + c.lv + '">' + ({ error: '✗ ', warn: '! ', unsupported: '! ', lint: 'i ', action: '→ ' }[c.lv] || '· ') + esc(c.text) + '</div>'; }).join('');
+    $('cl').scrollTop = 1e9;
+  }
+  function renderData() {
+    fetch('/api/spec?app=' + encodeURIComponent(st.app) + '&src=' + encodeURIComponent(st.src)).then(function (r) { return r.json(); }).then(function (s) {
+      if (s.error) { specCache = null; $('p-data').innerHTML = '<p class="note" style="color:var(--fail)">' + esc(s.error) + '</p>'; renderDash(); return; }
+      specCache = s; renderDash();
+      var enc = new Set(meta.encoded.map(function (e) { return e.field; }));
+      var icon = { int: '#', float: '#', date: '▦', 'date-time': '◷', bool: '◐', string: 'Abc' };
+      var stressOpts = [['', 'Normal', 'The rows above, as they are.']].concat(Object.keys(STRESS).map(function (k) { return [k, STRESS[k][0], STRESS[k][1]]; }));
+      $('p-data').innerHTML = '<div class="h">Stress the data</div><p class="note">Hand the app the data real dashboards produce. <a href="#" id="runstress" style="color:var(--signal)">Run them all at once ⚡</a></p>' +
+        '<div class="opts">' + stressOpts.map(function (o) {
+          return '<label class="opt' + (st.stress === o[0] ? ' on' : '') + '"><input type="radio" name="stress" value="' + o[0] + '"' + (st.stress === o[0] ? ' checked' : '') + '><b>' + esc(o[1]) + '</b><small>' + esc(o[2]) + '</small></label>';
+        }).join('') +
+        '<label class="opt' + (st.slow ? ' on' : '') + '"><input type="checkbox" id="slow"' + (st.slow ? ' checked' : '') + '><b>Slow site</b><small>Every API call answers 1.5 seconds late. Does the app show it\'s loading, or sit blank?</small></label></div>' +
+        '<div class="h">' + esc(s.table.name) + '</div><p class="note">' + nf.format(s.table.rows.length) + ' rows · ' + s.table.columns.length + ' columns' +
+        (enc.size ? ' · <span style="color:var(--signal)">outlined</span> = on the encodings' : '') + '</p>' +
+        '<div class="cols">' + s.table.columns.map(function (c) { return '<span class="col' + (enc.has(c.name) ? ' enc' : '') + '"><i>' + icon[c.type] + '</i>' + esc(c.name) + '</span>'; }).join('') + '</div>' +
+        '<div style="overflow:auto"><table class="rows"><tr>' + s.table.columns.map(function (c) { return '<th>' + esc(c.name) + '</th>'; }).join('') + '</tr>' +
+        s.table.rows.slice(0, 40).map(function (r) { return '<tr>' + r.map(function (v) { return '<td>' + esc(v == null ? 'Null' : v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
+      [].forEach.call(document.querySelectorAll('input[name="stress"]'), function (i) { i.onchange = function () { st.stress = this.value; save(); renderData(); load(); }; });
+      $('slow').onchange = function () { st.slow = this.checked ? '1500' : ''; save(); renderData(); load(); };
+      $('runstress').onclick = function (e) { e.preventDefault(); stressBoard(); };
+    });
+  }
+
+  // ------------------------------------------------------------- Dashboard tab: fire events at the app
+  var specCache = null;
+  var EVENTS = [['summary-data-changed', 'data changed'], ['filter-changed', 'filter changed'], ['mark-selection-changed', 'selection'], ['parameter-changed', 'parameter'], ['settings-changed', 'settings']];
+  function cmd(m) { var w = $('ifr').contentWindow; if (w) w.postMessage(Object.assign({ dataappCmd: m.cmd }, m), location.origin); }
+  /** Fire an event, then see whether the app asked for data again within 2 s. */
+  function fireAndJudge(m, what) {
+    var before = calls.length, conBefore = con.length;
+    dashState.fired = []; dashState.verdict = { wait: true, what: what };
+    renderDash(); cmd(m);
+    setTimeout(function () {
+      var after = calls.slice(before), reread = after.filter(function (c) { return /Data|getPage|getAllPages/.test(c.api); });
+      var heard = dashState.fired.some(function (f) { return f.heard > 0; });
+      var errs = con.slice(conBefore).filter(function (c) { return c.lv === 'error' && /handler threw/.test(c.text); }).length;
+      dashState.verdict = errs ? { bad: true, what: what, msg: 'The app\'s event handler threw an error. See the console.' }
+        : reread.length ? { ok: true, what: what, msg: 'It heard the change and read the data again (' + reread.length + ' call' + (reread.length > 1 ? 's' : '') + '), so it redraws.' }
+        : heard ? { bad: true, what: what, msg: 'It has a listener, but it didn\'t read the data again. On a real dashboard it would keep showing the old numbers.' }
+        : { bad: true, what: what, msg: 'Nothing is listening. On a real dashboard, this app keeps showing the old numbers until someone reloads the page. Listen for SummaryDataChanged on the worksheet and redraw in it. Ask Claude: "redraw when the dashboard filters change".' };
+      renderDash();
+    }, 2000);
+  }
+  function renderDash() {
+    var p = $('p-dash'); if (!p) return;
+    var s = specCache, f = dashState.filter;
+    var fields = s ? s.table.columns.map(function (c, i) { return { name: c.name, type: c.type, i: i }; }).filter(function (c) { return c.type === 'string' || c.type === 'bool' || c.type === 'date'; }) : [];
+    // default to the column with the fewest distinct values (Status, Project), not an ID column
+    if (s && fields.length && !(f && f.field)) {
+      fields.forEach(function (x) { var u = new Set(); s.table.rows.forEach(function (r) { u.add(r[x.i]); }); x.n = u.size; });
+      var pickable = fields.filter(function (x) { return x.n >= 2; }).sort(function (a, b) { return a.n - b.n; });
+      if (pickable.length) fields = pickable.concat(fields.filter(function (x) { return x.n < 2; }));
+    }
+    var cur = (f && f.field) || (fields[0] && fields[0].name) || '';
+    var vals = [];
+    if (s && cur) {
+      var j = s.table.columns.findIndex(function (c) { return c.name === cur; }), seen = new Map();
+      s.table.rows.forEach(function (r) { var v = r[j] == null ? 'Null' : String(r[j]); seen.set(v, (seen.get(v) || 0) + 1); });
+      vals = Array.from(seen.entries()).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 60);
+    }
+    var picked = f && f.values ? f.values : vals.length ? [vals[0][0]] : [];
+    var v = dashState.verdict;
+    p.innerHTML = '<div class="h">What the app listens for</div><p class="note">On a dashboard, filters and refreshes change the data under the app. It only redraws if it listens.</p>' +
+      '<div class="evs">' + EVENTS.map(function (e) { return '<span class="ev' + (listening[e[0]] ? ' yes' : '') + '">' + (listening[e[0]] ? '✓ ' : '· ') + esc(e[1]) + '</span>'; }).join('') + '</div>' +
+      (v ? '<div class="verdict ' + (v.wait ? '' : v.ok ? 'ok' : 'bad') + '"><b>' + (v.wait ? 'Watching what the app does…' : (v.ok ? '✓ ' : '✗ ') + esc(v.what)) + '</b>' + (v.msg ? esc(v.msg) : '') + '</div>' : '') +
+      '<div class="h">Filter the dashboard</div>' +
+      (fields.length ? '<label class="fld"><span>Field</span><select id="dfield">' + fields.map(function (x) { return '<option' + (x.name === cur ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' +
+        '<div class="vals">' + vals.map(function (x) { return '<label><input type="checkbox" value="' + esc(x[0]) + '"' + (picked.indexOf(x[0]) >= 0 ? ' checked' : '') + '>' + esc(x[0]) + ' <span class="note">' + nf.format(x[1]) + '</span></label>'; }).join('') + '</div>' +
+        '<p><button class="btn go" id="dapply">Apply filter</button> <button class="btn" id="dclear">Clear filter</button></p>'
+        : '<p class="note">No text or date columns to filter on in this data.</p>') +
+      '<div class="h">Other things a dashboard does</div>' +
+      '<p><button class="btn" id="drefresh" title="Fires SummaryDataChanged, as when the extract refreshes or a parameter changes the data">Data refreshed</button> <button class="btn" id="dselect" title="Fires MarkSelectionChanged">Selection on another sheet</button></p>';
+    if ($('dfield')) {
+      $('dfield').onchange = function () { dashState.filter = { field: this.value, values: null }; renderDash(); };
+      $('dapply').onclick = function () {
+        var vs = [].map.call(p.querySelectorAll('.vals input:checked'), function (i) { return i.value; });
+        if (!vs.length) return;
+        dashState.filter = { field: $('dfield').value, values: vs };
+        fireAndJudge({ cmd: 'filter', field: dashState.filter.field, values: vs }, 'Filter ' + dashState.filter.field + ' = ' + vs.slice(0, 3).join(', ') + (vs.length > 3 ? '…' : ''));
+      };
+      $('dclear').onclick = function () { dashState.filter = null; fireAndJudge({ cmd: 'clear' }, 'Filter cleared'); };
+    }
+    $('drefresh').onclick = function () { fireAndJudge({ cmd: 'refresh' }, 'Data refreshed'); };
+    $('dselect').onclick = function () { cmd({ cmd: 'select' }); };
+  }
+
+  // ------------------------------------------------------------- board: many live copies of the app at once
+  var board = { cards: [], kind: '' };
+  function openBoard(kind, title, note, cards) {
+    board = { cards: cards, kind: kind };
+    $('boardh').textContent = title; $('boardn').textContent = note; $('boards').textContent = '';
+    $('boardg').innerHTML = cards.map(function (c, i) {
+      var sc = Math.min(1, c.maxW / c.w, c.maxH / c.h);
+      c.scale = sc;
+      return '<div class="card" id="card' + i + '"><div class="ch2"><b>' + esc(c.title) + '</b><span>' + esc(c.sub) + '</span></div>' +
+        '<div class="vw' + (c.dark ? ' dark' : '') + '" style="width:' + Math.round(c.w * sc) + 'px;height:' + Math.round(c.h * sc) + 'px">' +
+        '<iframe style="width:' + c.w + 'px;height:' + c.h + 'px;transform:scale(' + sc + ')" title="' + esc(c.title) + '"></iframe></div>' +
+        '<div class="res wait">waiting…</div></div>';
+    }).join('');
+    $('board').classList.add('on');
+    cards.forEach(function (c, i) { c.el = $('card' + i); c.frame = c.el.querySelector('iframe'); c.errors = []; c.done = false; c.ready = null; });
+    var next = 0, running = 0, run = function () {
+      while (running < 3 && next < cards.length) {
+        (function (c) {
+          running++;
+          c.t0 = performance.now(); c.el.querySelector('.res').textContent = 'loading…';
+          c.timer = setTimeout(function () { finish(c, true); }, c.slow ? 30000 : 15000);
+          c.finish = function () { running--; run(); };
+          c.frame.src = c.url;
+        })(cards[next++]);
+      }
+    };
+    run();
+  }
+  function closeBoard() { $('board').classList.remove('on'); $('boardg').innerHTML = ''; board = { cards: [], kind: '' }; }
+  function boardMessage(src, m) {
+    var c = board.cards.find(function (x) { return x.frame && x.frame.contentWindow === src; });
+    if (!c || c.done) return;
+    if (m.type === 'error') c.errors.push(m.text);
+    else if (m.type === 'unsupported') c.errors.push(m.api + ' is not simulated');
+    else if (m.type === 'done' && m.error) c.errors.push('API call rejected: ' + m.error);
+    else if (m.type === 'idle') { c.ready = performance.now() - c.t0; setTimeout(function () { finish(c, false); }, 300); }
+  }
+  /** Judge one copy: errors, blank, sideways scroll, time to ready. */
+  function finish(c, timedOut) {
+    if (c.done) return; c.done = true; clearTimeout(c.timer);
+    var res = c.el.querySelector('.res'), warn = [];
+    try {
+      var d = c.frame.contentDocument, root = d.documentElement, body = d.body;
+      var text = (body.innerText || '').trim(), drawn = body.querySelector('svg *, canvas, img');
+      if (!text && !drawn) warn.push(c.kind === 'empty' ? 'Blank: tell people why, e.g. "No data for this filter"' : 'Shows nothing');
+      if (root.scrollWidth > root.clientWidth + 2) warn.push('Spills sideways (' + root.scrollWidth + ' px wide)');
+    } catch (e) {}
+    var bad = c.errors.length || timedOut;
+    c.status = bad ? 'fail' : warn.length ? 'warn' : 'ok';
+    c.el.classList.add(bad ? 'bad' : warn.length ? 'warn' : 'ok');
+    res.className = 'res ' + (bad ? 'fail' : warn.length ? 'wait' : 'ok');
+    res.innerHTML = bad ? '✗ ' + esc(timedOut && !c.errors.length ? 'Never finished loading' : c.errors[0]) + (c.errors.length > 1 ? ' <span class="note">+' + (c.errors.length - 1) + ' more</span>' : '')
+      : warn.length ? '<span style="color:var(--warn)">! ' + esc(warn.join(' · ')) + '</span>'
+      : '✓ ready in ' + nf.format(Math.round(c.ready || 0)) + ' ms';
+    if (c.finish) c.finish();
+    var all = board.cards, done = all.filter(function (x) { return x.done; });
+    if (done.length === all.length) {
+      var pass = all.filter(function (x) { return x.status === 'ok'; }).length, fail = all.filter(function (x) { return x.status === 'fail'; }).length;
+      $('boards').innerHTML = (fail ? '<span style="color:var(--fail)">' : '<span style="color:var(--ok)">') + pass + ' of ' + all.length + ' clean' + (fail ? ', ' + fail + ' broke' : '') + '</span>';
+    } else $('boards').textContent = done.length + ' of ' + all.length + '…';
+  }
+  function allSizes() {
+    var cards = [];
+    Object.keys(SIZES).forEach(function (k) {
+      if (k === 'custom' && st.size !== 'custom') return;
+      ['light', 'dark'].forEach(function (t) {
+        var s = SIZES[k];
+        cards.push({ kind: k, title: s[2] + ' · ' + t, sub: s[0] + '×' + s[1], w: s[0], h: s[1], dark: t === 'dark', maxW: 520, maxH: 340, url: runUrl({ theme: t, mode: 'viewing' }) });
+      });
+    });
+    openBoard('sizes', 'All sizes', 'Every size in light and dark, live. Each copy is judged for errors, blank output and sideways scrolling.', cards);
+  }
+  function stressBoard() {
+    var f = $('frame'), w = f.offsetWidth, h = f.offsetHeight;
+    var cards = [{ kind: '', title: 'Normal', sub: 'the real rows' }].concat(Object.keys(STRESS).map(function (k) { return { kind: k, title: STRESS[k][0], sub: STRESS[k][1] }; }))
+      .concat([{ kind: 'slow', title: 'Slow site', sub: 'every call 1.5 s late', slow: '1500' }]);
+    cards.forEach(function (c) {
+      c.w = w; c.h = h; c.dark = st.theme === 'dark'; c.maxW = 420; c.maxH = 260;
+      c.url = runUrl({ stress: c.kind === 'slow' ? '' : c.kind, slow: c.slow, theme: st.theme, mode: 'viewing' });
+      c.sub = c.sub.length > 44 ? c.sub.slice(0, 42) + '…' : c.sub;
+    });
+    openBoard('stress', 'Stress test', 'The app at ' + w + '×' + h + ', fed the data real dashboards produce. Errors fail; blank output and sideways scrolling warn.', cards);
+  }
+  $('allsizes').onclick = allSizes;
+  $('stresstest').onclick = stressBoard;
+  $('boardx').onclick = closeBoard;
+  $('boardr').onclick = function () { if (board.kind === 'sizes') allSizes(); else if (board.kind === 'stress') stressBoard(); };
+  $('board').onclick = function (e) { if (e.target === this) closeBoard(); };
+  $('spill').onclick = function () { st.stress = ''; st.slow = ''; save(); renderData(); load(); };
+
+  // ------------------------------------------------------------- live reload
+  var es = null, liveFlash = null;
+  function watchApp() {
+    if (es) es.close();
+    if (!window.EventSource) return;
+    es = new EventSource('/api/watch?app=' + encodeURIComponent(st.app));
+    es.onopen = function () { $('live').classList.remove('off'); };
+    es.onerror = function () { $('live').classList.add('off'); };
+    es.addEventListener('off', function () { $('live').classList.add('off'); es.close(); });
+    es.onmessage = function (e) {
+      if (chat().busy) return; // Claude is mid-edit; the workbench reloads when it finishes
+      var d = JSON.parse(e.data), files = d.files || [];
+      renderVersions(); // a saved file can change the app's sync state
+      var meta2 = files.some(function (f) { return /\.(twb|trex)$|manifest\.json$/i.test(f); });
+      pendingNote = { lv: 'action', text: 'Saved ' + files.slice(0, 3).join(', ') + (files.length > 3 ? ' and ' + (files.length - 3) + ' more' : '') + ', reloaded' };
+      if (meta2) pickApp(st.app); else load();
+      $('live').classList.add('flash'); clearTimeout(liveFlash); liveFlash = setTimeout(function () { $('live').classList.remove('flash'); }, 900);
+    };
+  }
+  function renderSettings(live) {
+    var saved = ls('dataapp.settings.' + st.app) || {};
+    $('p-settings').innerHTML = '<div class="h">Saved with the workbook</div><p class="note">What settings.saveAsync stored (authoring mode only). Theme comes from the toolbar.</p>' +
+      '<textarea id="setj" spellcheck="false">' + esc(JSON.stringify(saved, null, 2)) + '</textarea>' +
+      '<p><button class="btn" id="setapply">Apply and reload</button> <button class="btn" id="setclear">Clear</button></p>' +
+      (live ? '<div class="h">Live in the app</div><pre class="note" style="white-space:pre-wrap">' + esc(JSON.stringify(live, null, 2)) + '</pre>' : '');
+    $('setapply').onclick = function () { try { ls('dataapp.settings.' + st.app, JSON.parse($('setj').value || '{}')); load(); } catch (e) { alert('Not valid JSON: ' + e.message); } };
+    $('setclear').onclick = function () { ls('dataapp.settings.' + st.app, {}); renderSettings(); load(); };
+  }
+  function renderDoctor() {
+    var d = meta.doctor, c = d.byTab ? d.byTab.package : d.counts, sc = d.byTab ? d.byTab.security : {}, p = $('doc');
+    var bad = (c.fail || 0) + (sc.fail || 0);
+    p.className = 'pill ' + (bad ? 'bad' : c.warn || sc.warn ? 'meh' : 'ok');
+    p.textContent = c.fail ? '✗ ' + c.fail + ' will fail' : sc.fail ? '✗ security' : c.warn ? '! ' + c.warn + ' warnings' : '✓ ready to ship';
+    $('td').textContent = (c.fail || 0) + (c.warn || 0) || '';
+    $('tsec').textContent = (sc.fail || 0) + (sc.warn || 0) || '';
+    var ic = { fail: '✗', warn: '!', info: 'i', note: '·', ok: '✓' };
+    var row = function (f) { return '<div class="f ' + f.level + '"><span class="ic">' + ic[f.level] + '</span><div><span class="k">' + esc(f.check) + '</span><br>' + esc(f.msg) + '</div>' + (f.fix ? '<div class="fx">→ ' + esc(f.fix) + '</div>' : '') + '</div>'; };
+    var tab = function (t) { return d.findings.filter(function (f) { return (f.tab || 'package') === t; }); };
+    var pk = tab('package'), se = tab('security');
+    $('p-doctor').innerHTML = '<div class="h">Will it load · ' + esc(d.app) + ' ' + esc(d.version || '') + '</div><p class="note">What would stop it opening or slow it down in Tableau.</p>' +
+      pk.map(row).join('') + (pk.length ? '' : '<p class="note">Nothing to fix.</p>');
+    $('p-security').innerHTML = '<div class="h">Privacy &amp; security</div><p class="note">What the app talks to, what data travels inside the workbook, what it keeps, and anything that shouldn\'t ship.</p>' +
+      se.map(row).join('') + (se.length ? '' : '<p class="note">Nothing to flag.</p>');
+  }
+
+  // ------------------------------------------------------------- Claude
+  var TOKEN = '__DATAAPP_TOKEN__', claude = null, chats = {};
+  function post(url, b) { return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dataapp-Token': TOKEN }, body: JSON.stringify(b) }); }
+  function chat() { return chats[st.app] || (chats[st.app] = { items: [], session: ls('dataapp.session.' + st.app), busy: false }); }
+  function rel(p) { return String(p || '').replace(/^Packages\/[^/]+\/content\/?/, ''); }
+  function fmt(t) { return esc(t).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>'); }
+  var VERB = { Read: ['◎', 'Read'], Edit: ['✎', 'Edited'], MultiEdit: ['✎', 'Edited'], Write: ['✎', 'Wrote'], Glob: ['⌕', 'Looked for'], Grep: ['⌕', 'Searched for'] };
+
+  /** What Claude should know about the preview right now. */
+  function ctxNow() {
+    var f = $('frame'), names = {};
+    calls.forEach(function (c) { names[c.api] = (names[c.api] || 0) + 1; });
+    return {
+      size: SIZES[st.size][2] + ' (' + f.offsetWidth + '×' + f.offsetHeight + ' px)' + (st.ctx === '1' ? ', on a dashboard' : ''),
+      theme: st.theme, mode: st.mode,
+      ready: readyMs != null ? 'Finished loading in ' + Math.round(readyMs) + ' ms' : 'It has not finished loading',
+      calls: calls.length + ' (' + Object.keys(names).map(function (k) { return k.split('.').pop() + (names[k] > 1 ? ' ×' + names[k] : ''); }).join(', ') + ')' + (calls.some(function (c) { return c.error || c.uns; }) ? ', some rejected' : ''),
+      console: con.filter(function (c) { return /^(error|warn|unsupported|lint)$/.test(c.lv); }).slice(-25).map(function (c) { return c.lv + ': ' + c.text; }),
+      doctor: meta ? meta.doctor.findings.filter(function (x) { return x.level === 'fail' || x.level === 'warn'; }).map(function (x) { return x.level + ': ' + x.msg; }) : []
+    };
+  }
+
+  function renderChat() {
+    var c = chat(), el = $('chat');
+    var errs = con.filter(function (x) { return x.lv === 'error'; }).length;
+    var off = claude && !claude.ok ? 'The Claude Code CLI isn\'t installed on this computer. Install it with <code>npm install -g @anthropic-ai/claude-code</code>, run <code>claude</code> once to sign in, then reload this page.'
+      : meta && meta.editable === false ? 'This is a read-only copy of a .twbx. To let Claude edit it, run <code>dataapp dev "' + esc(st.app) + '.twbx"</code>, which unpacks it into a folder beside it.' : '';
+    if (!c.items.length) {
+      el.innerHTML = '<div class="hello"><h3>Tell Claude what to change</h3>' +
+        (off ? '<p style="color:var(--warn)">' + off + '</p>' :
+        '<p>Claude Code runs on this computer, in this app\'s folder. It sees what the preview sees (size, data, errors) and can edit the app\'s files, nothing else. Undo puts them back.</p>' +
+        '<div class="chips">' + [
+          errs ? ['Fix the ' + errs + ' error' + (errs > 1 ? 's' : '') + ' in the console', 'it reads them from here'] : null,
+          ['Make it fit and read well at this size', SIZES[st.size][2].toLowerCase() + ', ' + $('frame').offsetWidth + '×' + $('frame').offsetHeight],
+          ['Make it look right in dark mode', ''],
+          ['Make it load faster', 'fewer columns, paged reads'],
+          ['Explain how this app works', 'no changes']
+        ].filter(Boolean).map(function (x) { return '<button class="chip" data-q="' + esc(x[0]) + '">' + esc(x[0]) + (x[1] ? ' <small>· ' + esc(x[1]) + '</small>' : '') + '</button>'; }).join('') + '</div>') + '</div>';
+    } else {
+      el.innerHTML = c.items.map(function (it) {
+        if (it.k === 'you') return '<div class="u">' + esc(it.text) + (it.atts && it.atts.length ? '<div class="atts">' + it.atts.map(function (a) { return attHtml(a); }).join('') + '</div>' : '') + '</div>';
+        var h = it.parts.map(function (p) {
+          if (p.text) return '<div class="ct">' + fmt(p.text.trim()) + '</div>';
+          var v = VERB[p.tool] || ['·', p.tool];
+          return '<div class="tl' + (v[0] === '✎' ? ' w' : '') + '"><i>' + v[0] + '</i>' + esc(v[1]) + ' ' + esc(rel(p.detail) || 'the app') + '</div>';
+        }).join('');
+        if (it.status === 'working') h += '<div class="wk">' + (it.parts.length ? 'working' : 'starting Claude') + '</div>';
+        else if (it.status === 'error') h += '<div class="ft err">' + esc(it.err || 'Something went wrong.') + (it.changed && it.changed.length ? ' · ' + it.changed.length + ' file' + (it.changed.length > 1 ? 's' : '') + ' changed before it stopped' : '') + '</div>';
+        else h += '<div class="ft">' + (it.changed && it.changed.length ? '<span class="ch2">✓ changed ' + esc(it.changed.map(rel).join(', ')) + '</span>' : '<span>no files changed</span>') +
+          (it.ms ? '<span>' + Math.round(it.ms / 1000) + ' s</span>' : '') + (it.cost ? '<span>$' + it.cost.toFixed(2) + '</span>' : '') + '</div>';
+        return h;
+      }).join('');
+    }
+    el.scrollTop = 1e9;
+    var busy = c.busy, blocked = Boolean(off);
+    $('send').textContent = busy ? 'Stop' : 'Send';
+    $('send').classList.toggle('go', !busy);
+    $('send').disabled = blocked && !busy;
+    $('ask').disabled = blocked;
+    $('undo').disabled = busy || !(meta && meta.undo);
+    $('undo').textContent = meta && meta.undo ? 'Undo (' + meta.undo + ')' : 'Undo';
+    $('newchat').disabled = busy || !c.items.length;
+  }
+
+  async function ask(text) {
+    var c = chat(), app = st.app;
+    text = String(text || '').trim();
+    if (c.busy || !text) return;
+    // "publish this" is the Publish panel's job, not Claude's: open it instead of spending a request
+    if (/^\s*(please\s+)?(publish|upload|deploy|ship)\b/i.test(text) && text.length < 120) {
+      $('ask').value = ''; openPub();
+      con.push({ lv: 'action', text: 'Opened Publish: it checks your site, then packs and publishes ' + st.app + '.' }); renderCon();
+      return;
+    }
+    if (pendingAtts.some(function (a) { return a.up; })) { alert('Still attaching a file. Send again in a moment.'); return; }
+    c.busy = true;
+    var run = { k: 'run', parts: [], status: 'working' }, atts = pendingAtts.filter(function (a) { return a.id; });
+    pendingAtts = []; renderAtts();
+    c.items.push({ k: 'you', text: text, atts: atts }, run);
+    $('ask').value = '';
+    renderChat();
+    try {
+      var r = await post('/api/claude', { app: app, src: st.src, prompt: text, session: c.session, ctx: ctxNow(), attachments: atts.map(function (a) { return a.id; }) });
+      if (!/ndjson/.test(r.headers.get('content-type') || '')) { var j = await r.json(); run.status = 'error'; run.err = j.error; }
+      else {
+        var rd = r.body.getReader(), dec = new TextDecoder(), buf = '';
+        for (;;) {
+          var chunk = await rd.read(); if (chunk.done) break;
+          buf += dec.decode(chunk.value, { stream: true });
+          var i;
+          while ((i = buf.indexOf('\n')) >= 0) {
+            var line = buf.slice(0, i); buf = buf.slice(i + 1);
+            if (!line.trim()) continue;
+            var ev = JSON.parse(line);
+            if (ev.t === 'session') { c.session = ev.id; ls('dataapp.session.' + app, ev.id); }
+            else if (ev.t === 'text') run.parts.push({ text: ev.text });
+            else if (ev.t === 'tool') run.parts.push({ tool: ev.name, detail: ev.detail });
+            else if (ev.t === 'done') { run.status = ev.ok ? 'done' : 'error'; if (!ev.ok) run.err = 'Claude reported an error.'; run.changed = ev.changed; run.ms = ev.ms; run.cost = ev.cost; if (ev.session) { c.session = ev.session; ls('dataapp.session.' + app, ev.session); } }
+            else if (ev.t === 'error') { run.status = 'error'; run.err = ev.msg; run.changed = ev.changed; }
+            if (st.app === app) renderChat();
+          }
+        }
+        if (run.status === 'working') { run.status = 'error'; run.err = 'The connection closed before Claude finished.'; }
+      }
+    } catch (e) { run.status = 'error'; run.err = e.message; }
+    c.busy = false;
+    if (st.app === app) {
+      if (run.changed && run.changed.length) { pickApp(app); }
+      else renderChat();
+    }
+  }
+
+  // ---------------------------------------------- attachments: 📎, drop, paste, and a screenshot of the preview
+  var pendingAtts = [];
+  var kb = function (n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
+  function attHtml(a, i) {
+    return '<span class="att' + (a.up ? ' up' : '') + '" title="' + esc(a.name) + '">' + (a.thumb ? '<img src="' + a.thumb + '" alt="">' : a.files ? '🗜' : '📄') +
+      '<span>' + esc(a.name) + '</span><small>' + (a.up ? (/.(zip|twbx|tdsx)$/i.test(a.name) ? 'unpacking…' : 'attaching…') : a.files ? a.files + ' file' + (a.files === 1 ? '' : 's') : kb(a.size || 0)) + '</small>' +
+      (i != null && typeof i === 'number' && !a.sent ? '<button data-i="' + i + '" title="Remove">×</button>' : '') + '</span>';
+  }
+  function renderAtts() { $('atts').innerHTML = pendingAtts.map(function (a, i) { return attHtml(a, i); }).join(''); }
+  $('atts').onclick = function (e) { var b = e.target.closest('button[data-i]'); if (b) { pendingAtts.splice(+b.dataset.i, 1); renderAtts(); } };
+  function addFiles(list) {
+    [].forEach.call(list || [], function (f) {
+      if (pendingAtts.length >= 12) return;
+      var a = { name: f.name || 'pasted.png', size: f.size, up: true };
+      if (/^image\//.test(f.type)) a.thumb = URL.createObjectURL(f);
+      pendingAtts.push(a); renderAtts();
+      fetch('/api/claude/attach', { method: 'POST', headers: { 'X-Dataapp-Token': TOKEN, 'X-File-Name': encodeURIComponent(a.name) }, body: f })
+        .then(function (r) { return r.json(); })
+        .then(function (r) {
+          if (r.error) { pendingAtts.splice(pendingAtts.indexOf(a), 1); renderAtts(); con.push({ lv: 'warn', text: r.error }); renderCon(); alert(r.error); return; }
+          a.id = r.id; a.name = r.name; a.size = r.size; a.files = r.files; a.up = false; renderAtts();
+        }, function (e) { pendingAtts.splice(pendingAtts.indexOf(a), 1); renderAtts(); alert('Could not attach ' + a.name + ': ' + e.message); });
+    });
+  }
+  $('attach').onclick = function () { $('attfile').click(); };
+  $('attfile').onchange = function () { addFiles(this.files); this.value = ''; };
+  $('ask').addEventListener('paste', function (e) {
+    var files = e.clipboardData && e.clipboardData.files;
+    if (files && files.length) { e.preventDefault(); addFiles([].map.call(files, function (f) { return f.name && f.name !== 'image.png' ? f : new File([f], 'pasted-' + new Date().toTimeString().slice(0, 8).replace(/:/g, '') + '.png', { type: f.type }); })); }
+  });
+  (function () {
+    var pane = $('p-claude'), depth = 0;
+    pane.addEventListener('dragenter', function (e) { if (e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) { depth++; pane.classList.add('drop'); e.preventDefault(); } });
+    pane.addEventListener('dragover', function (e) { if (pane.classList.contains('drop')) e.preventDefault(); });
+    pane.addEventListener('dragleave', function () { if (--depth <= 0) { depth = 0; pane.classList.remove('drop'); } });
+    pane.addEventListener('drop', function (e) { depth = 0; pane.classList.remove('drop'); if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } });
+  })();
+  $('attshot').onclick = function () {
+    var f = $('frame'), a = { name: 'preview ' + f.offsetWidth + '×' + f.offsetHeight + '.png', size: 0, up: true };
+    pendingAtts.push(a); renderAtts();
+    post('/api/claude/preview-shot', { app: st.app, src: st.src, w: f.offsetWidth, h: f.offsetHeight, theme: st.theme, mode: st.mode, stress: st.stress }).then(function (r) { return r.json(); }).then(function (r) {
+      if (r.error) { pendingAtts.splice(pendingAtts.indexOf(a), 1); renderAtts(); alert(r.error); return; }
+      a.id = r.id; a.name = r.name; a.size = r.size; a.up = false; a.thumb = '/api/attachment?id=' + encodeURIComponent(r.id) + '&t=' + TOKEN; renderAtts();
+    });
+  };
+
+  $('send').onclick = function () { if (chat().busy) post('/api/claude/stop', { app: st.app }); else ask($('ask').value); };
+  $('ask').onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!chat().busy) ask(this.value); } };
+  $('chat').onclick = function (e) { var b = e.target.closest('.chip'); if (b) ask(b.dataset.q); };
+  $('newchat').onclick = function () { var c = chat(); c.items = []; c.session = null; ls('dataapp.session.' + st.app, null); renderChat(); $('ask').focus(); };
+  $('undo').onclick = function () {
+    post('/api/claude/undo', { app: st.app }).then(function (r) { return r.json(); }).then(function (r) {
+      if (r.error) { con.push({ lv: 'warn', text: 'Undo: ' + r.error }); renderCon(); return; }
+      chat().items.push({ k: 'run', parts: [{ text: 'Undid the last change (' + r.restored + ' files restored).' }], status: 'done', changed: [] });
+      pickApp(st.app);
+    });
+  };
+  post('/api/claude/status', {}).then(function (r) { return r.json(); }).then(function (s) { claude = s; renderChat(); });
+
+  // ------------------------------------------------------------- Publish
+  var pub = { conn: undefined, check: null, busy: '', dest: ls('dataapp.dest') || '', done: null, err: '', note: '', wentBackTo: '' };
+  var ROLE = { Creator: 'Creator', ExplorerCanPublish: 'Explorer (can publish)', Explorer: 'Explorer', Viewer: 'Viewer', SiteAdministratorCreator: 'Site Admin Creator', SiteAdministratorExplorer: 'Site Admin Explorer', ServerAdministrator: 'Server Admin' };
+  function pj(url, b) { return post(url, b || {}).then(function (r) { return r.json(); }); }
+
+  /** Compares with the last version, takes before/after pictures and has the note written. */
+  function startDraft() {
+    var app = st.app;
+    pub.draft = { app: app, loading: true };
+    if ($('pub').classList.contains('on')) renderPub();
+    pj('/api/versions/draft', { app: app }).then(function (d) {
+      if (!pub.draft || pub.draft.app !== app) return;
+      pub.draft = d.error ? { app: app, error: d.error } : Object.assign({ app: app }, d);
+      if (!d.error && !pub.noteTouched) { pub.note = d.note.summary || ''; pub.details = d.note.details || ''; }
+      if ($('pub').classList.contains('on') && !pub.busy) renderPub();
+    }).catch(function (e) { pub.draft = { app: app, error: e.message }; renderPub(); });
+  }
+  function draftHtml(d) {
+    if (!d) return '';
+    if (d.loading) return '<div class="draft"><div class="h">' + ic('spark') + ' What changed</div><p class="note"><span class="spin"></span>Comparing with the last version, taking before and after pictures, and writing the note. About half a minute.</p></div>';
+    if (d.error) return '<div class="draft"><div class="err">' + esc(d.error) + '</div></div>';
+    if (d.base && !d.files.length) return '<div class="draft"><div class="h">' + ic('check') + ' Nothing changed since ' + esc(d.base.version) + '</div><p class="note">Publishing makes a new version with the same files (for example, to put it in another project).</p></div>';
+    return '<div class="draft"><div class="h">' + ic('diff') + ' What changed ' + (d.base ? 'since ' + esc(d.base.version) : '· first version') + ' ' + statHtml(d.files) + '</div>' +
+      compareHtml(d.shots.before ? attUrl(d.shots.before) : null, d.shots.after ? attUrl(d.shots.after) : null, d.base ? 'Before · ' + d.base.version : 'Before', 'Now') +
+      (d.shots.error ? '<p class="note">No pictures: ' + esc(d.shots.error) + '</p>' : '') +
+      '<details class="fwrap"><summary>' + ic('file') + ' The exact changes, line by line</summary>' + filesHtml(d.files) + '</details>' +
+      (d.note && d.note.error ? '<p class="note">' + esc(d.note.error) + '</p>' : '') + '</div>';
+  }
+  function openPub() {
+    if (!pub.draft || pub.draft.app !== st.app || !pub.draft.loading) startDraft();
+    $('pub').classList.add('on'); pub.done = null; pub.err = ''; if (pub.conn === undefined) pj('/api/tableau/status').then(function (r) { pub.conn = r.connection; renderPub(); if (pub.conn) runChecks(); }); else if (pub.conn) runChecks(); renderPub(); }
+  function closePub() { $('pub').classList.remove('on'); }
+
+  function runChecks() {
+    pub.busy = 'check'; pub.err = ''; renderPub();
+    pj('/api/tableau/check', { app: st.app, dest: pub.dest }).then(function (r) {
+      pub.busy = ''; if (r.error) { pub.err = r.error; pub.check = null; } else { pub.check = r; if (r.dest) pub.dest = r.dest; }
+      renderPub();
+    });
+  }
+
+  function renderPub() {
+    var b = $('pubb'), f = $('pubf'), c = pub.check;
+    $('pubh').textContent = 'Publish ' + st.app;
+    if (pub.conn === undefined) { b.innerHTML = '<p class="note">Loading…</p>'; f.innerHTML = ''; return; }
+    if (!pub.conn) {
+      b.innerHTML = '<p class="note" style="margin-top:0">Connect once to your Tableau Cloud site. dataapp checks the site is ready for data apps before anything is uploaded.</p>' +
+        '<div class="podsite"><label class="fld"><span>Pod</span><input type="text" id="tpod" placeholder="10ax.online.tableau.com" autocomplete="off" spellcheck="false"></label>' +
+        '<label class="fld"><span>Site</span><input type="text" id="tsite" placeholder="acme" autocomplete="off" spellcheck="false"></label></div>' +
+        '<p class="note podhint" id="tpreview">Both are in your Tableau Cloud address: https://<b>pod</b>/#/site/<b>site</b>/home. Pasting the whole address into either box fills both.</p>' +
+        '<label class="fld"><span>Personal access token name</span><input type="text" id="tn" autocomplete="off"></label>' +
+        '<label class="fld"><span>Token secret</span><input type="password" id="ts" autocomplete="off"></label>' +
+        '<p class="note">Make a token in Tableau Cloud: your picture (top right) › <b>My Account Settings</b> › <b>Personal Access Tokens</b> › Create. dataapp keeps it on this computer only (<code>~/.dataapp/connection.json</code>) and uses it to talk to your site.</p>' +
+        (pub.err ? '<div class="err">' + esc(pub.err) + '</div>' : '');
+      f.innerHTML = '<span class="sp"></span><button class="btn pubbtn" id="pconn"' + (pub.busy ? ' disabled' : '') + '>' + (pub.busy ? 'Connecting…' : 'Connect') + '</button>';
+      // keep what was typed across re-renders, remember pod + site (never the secret)
+      var last = ls('dataapp.podsite') || {};
+      $('tpod').value = pub.form ? pub.form.pod : last.pod || '';
+      $('tsite').value = pub.form ? pub.form.site : last.site || '';
+      $('tn').value = pub.form ? pub.form.name : last.name || '';
+      $('ts').value = pub.secret || '';
+      var split = function () {
+        var v = this.value, m = v.match(/^\s*(?:https?:\/\/)?([^/#?\s]+)[^#]*?(?:#)?\/?(?:site|t)\/([^/?#\s]+)/i);
+        if (m) { $('tpod').value = m[1]; $('tsite').value = decodeURIComponent(m[2]); }
+        preview();
+      };
+      var preview = function () {
+        var p = $('tpod').value.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, ''), s = $('tsite').value.trim();
+        if (/^[\w-]+$/.test(p)) p += '.online.tableau.com';
+        $('tpreview').innerHTML = p && s ? 'Connecting to <b>https://' + esc(p) + '/#/site/' + esc(s) + '</b>' : 'Both are in your Tableau Cloud address: https://<b>pod</b>/#/site/<b>site</b>/home. Pasting the whole address into either box fills both.';
+      };
+      $('tpod').oninput = split; $('tsite').oninput = split; preview();
+      $('pconn').onclick = function () {
+        // read every box before renderPub() redraws the form
+        pub.form = { pod: $('tpod').value, site: $('tsite').value, name: $('tn').value };
+        pub.secret = $('ts').value;
+        ls('dataapp.podsite', pub.form);
+        pub.busy = 'connect'; pub.err = ''; renderPub();
+        pj('/api/tableau/connect', { pod: pub.form.pod, site: pub.form.site, patName: pub.form.name, patSecret: pub.secret }).then(function (r) {
+          if (!r.error) pub.secret = '';
+          pub.busy = ''; if (r.error) { pub.err = r.error; renderPub(); } else { pub.conn = r.connection; runChecks(); }
+        });
+      };
+      return;
+    }
+    var u = pub.conn.user || {};
+    var head = '<div class="who"><div><b>' + esc(u.fullName || u.name || pub.conn.patName) + '</b><small>' + esc(new URL(pub.conn.host).host) + ' · ' + esc(pub.conn.site) + (u.siteRole ? ' · ' + esc(ROLE[u.siteRole] || u.siteRole) : '') + '</small></div><a id="pforget">Switch site</a></div>';
+    if (pub.done) {
+      var d = pub.done;
+      b.innerHTML = head + '<div class="done"><div class="big">✓</div><h3 style="margin:6px 0">Published to ' + esc(d.published.where) + '</h3>' +
+        '<p class="note">' + esc(d.published.name) + (d.version ? ' · version ' + esc(d.version.version) : '') + (d.bumped ? ' (was ' + esc(d.bumped.from) + ')' : '') + '</p>' +
+        (d.version ? '<p class="note">“' + esc(d.version.note) + '” is in the Versions tab, with a copy of this exact file on your computer.</p>' : '') +
+        (d.published.url ? '<a class="btn pubbtn" href="' + esc(d.published.url) + '" target="_blank" rel="noopener">Open in Tableau ↗</a>' : '') +
+        '<p class="note" style="margin-top:16px">Data apps open in Tableau Cloud in the browser. The first load can take a few seconds while Tableau unpacks it.</p></div>';
+      f.innerHTML = '<span class="sp"></span><button class="btn" id="pagain">Done</button>';
+      $('pagain').onclick = closePub;
+    } else {
+      var rows = '';
+      if (c && c.dests && c.dests.length) {
+        rows += '<label class="fld"><span>Publish to</span><select id="pdest">' + c.dests.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === c.dest ? ' selected' : '') + '>' + esc(x.label) + '</option>'; }).join('') + '</select></label>';
+      }
+      rows += '<div class="h">' + (pub.busy === 'check' ? 'Checking your site…' : 'Ready to publish?') + '</div>';
+      if (c && c.checks) rows += c.checks.map(function (k) {
+        return '<div class="ck ' + k.status + '"><span class="ic">' + ({ ok: '✓', fail: '✗', warn: '!' }[k.status]) + '</span><div>' + esc(k.label) + '</div>' +
+          (k.detail ? '<div class="d">' + esc(k.detail) + '</div>' : '') + (k.fix && k.status !== 'ok' ? '<div class="fx">' + esc(k.fix) + '</div>' : '') + '</div>';
+      }).join('');
+      else if (pub.busy === 'check') rows += '<p class="note">Version, sign-in, site role, Packages, allowed origins, the package itself, and where you can publish.</p>';
+      var dr = pub.draft && pub.draft.app === st.app ? pub.draft : null;
+      var byClaude = dr && dr.note && dr.note.by === 'claude' && !pub.noteTouched;
+      var vd = vers.data && vers.data.app === st.app ? vers.data : null;
+      rows += (vd ? leftBehindHtml(vd, leftBehind(vd)) : '') + draftHtml(dr) +
+        '<label class="fld" style="margin-top:14px"><span>What changed?' + (byClaude ? ' <em class="by">' + ic('spark') + ' written by Claude · edit anything</em>' : '') + '</span>' +
+        '<textarea id="pnote" placeholder="' + (dr && dr.loading ? 'Writing it from the changes…' : 'Fixed the tooltip on the map. Added the 2026 data.') + '" maxlength="2000" rows="2"></textarea></label>' +
+        '<label class="fld"><span>Details</span><textarea id="pdet" rows="4" maxlength="4000" placeholder="' + (dr && dr.loading ? '…' : 'Optional: anything else worth knowing about this version.') + '"></textarea></label>' +
+        '<p class="note" style="margin-top:-6px">Both go in the app\'s Versions list with the date, your name and the exact changes, so anyone can see what each version did and go back to it.' +
+        (dr && !dr.loading ? ' <a href="#" class="lnk" id="redraft">' + ic('spark') + ' Write it again</a>' : '') + '</p>';
+      if (pub.err) rows += '<div class="err">' + esc(pub.err) + '</div>';
+      b.innerHTML = head + rows;
+      $('pdet').value = pub.details || ''; $('pdet').disabled = Boolean(pub.busy);
+      $('pdet').oninput = function () { pub.details = this.value; pub.noteTouched = true; };
+      if ($('redraft')) $('redraft').onclick = function (e) { e.preventDefault(); pub.noteTouched = false; startDraft(); };
+      var ok = c && c.ok && !pub.busy;
+      var label = pub.busy === 'publish' ? 'Publishing…' : c && c.existing ? 'Replace and publish' : 'Publish';
+      f.innerHTML = '<button class="btn" id="precheck"' + (pub.busy ? ' disabled' : '') + '>Check again</button><span class="sp"></span>' +
+        '<button class="btn pubbtn" id="pgo" disabled>' + label + '</button>';
+      var gate = function () { $('pgo').disabled = !(ok && pub.note.trim()); $('pgo').title = ok && !pub.note.trim() ? 'Say what changed first' : ''; };
+      $('pnote').value = pub.note; $('pnote').disabled = Boolean(pub.busy);
+      $('pnote').oninput = function () { pub.note = this.value; pub.noteTouched = true; gate(); };
+      gate();
+      $('precheck').onclick = runChecks;
+      $('pgo').onclick = function () {
+        pub.busy = 'publish'; pub.err = ''; renderPub();
+        pj('/api/tableau/publish', { app: st.app, dest: pub.dest, note: pub.note, details: pub.details || '', wentBackTo: pub.wentBackTo || undefined }).then(function (r) {
+          pub.busy = '';
+          if (r.error) { pub.err = r.error; if (r.checks) pub.check = r.checks; }
+          else {
+            pub.done = r; pub.note = ''; pub.details = ''; pub.wentBackTo = ''; pub.noteTouched = false; pub.draft = null;
+            con.push({ lv: 'action', text: 'Published ' + (r.version ? r.version.version + ' ' : '') + 'to ' + r.published.where + ': ' + (r.published.url || '') }); renderCon();
+            pickApp(st.app); refreshApps();
+          }
+          renderPub();
+        });
+      };
+      if ($('pdest')) $('pdest').onchange = function () { pub.dest = this.value; ls('dataapp.dest', pub.dest); runChecks(); };
+    }
+    $('pforget').onclick = function () { if (!confirm('Forget the saved Tableau connection on this computer?')) return; pj('/api/tableau/forget').then(function () { pub.conn = null; pub.check = null; renderPub(); }); };
+  }
+  // ------------------------------------------------------------- icons
+  // Drawn for dataapp in the style of git tools: commits on a line, branches, merges, push and pull, diffs.
+  var ICONS = {
+    // rings and curves, heavy round strokes (stroke-width 2 on a 16 grid)
+    commit: '<circle cx="8" cy="8" r="2.6"/><path d="M8 1.6v3.8M8 10.6v3.8"/>',
+    branch: '<circle cx="4.6" cy="3.4" r="2"/><circle cx="4.6" cy="12.6" r="2"/><circle cx="11.6" cy="4.6" r="2"/><path d="M4.6 5.4v5.2M11.6 6.6c0 3.4-3.2 3-5.4 4.4"/>',
+    merge: '<circle cx="4.6" cy="3.4" r="2"/><circle cx="4.6" cy="12.6" r="2"/><circle cx="11.6" cy="10.4" r="2"/><path d="M4.6 5.4v5.2M4.6 5.4c0 3 2.4 5 5 5"/>',
+    pr: '<circle cx="4.4" cy="3.6" r="2"/><path d="M4.4 5.6v8"/><circle cx="11.6" cy="12.4" r="2"/><path d="M11.6 10.4V5.4a1.6 1.6 0 0 0-1.6-1.6H7.4"/><path d="M9 2 7.2 3.8 9 5.6"/>',
+    fork: '<circle cx="4.4" cy="3" r="1.8"/><circle cx="4.4" cy="13" r="1.8"/><circle cx="11.4" cy="7.6" r="1.8"/><path d="M4.4 4.8v6.4M4.4 10.4c0-2 1.4-2.8 5.2-2.8"/>',
+    push: '<path d="M8 11V2.4M4.6 5.8 8 2.4l3.4 3.4"/><path d="M2.6 10.4v3.2h10.8v-3.2"/>',
+    pull: '<path d="M8 2.4V11M4.6 7.6 8 11l3.4-3.4"/><path d="M2.6 10.4v3.2h10.8v-3.2"/>',
+    revert: '<path d="M3.4 5.2h6.2a3.4 3.4 0 0 1 0 6.8H5.6"/><path d="M5.8 2.8 3.4 5.2l2.4 2.4"/>',
+    diff: '<path d="M5 2.4v5.2M2.4 5h5.2M8.6 12.4h5"/>',
+    add: '<rect x="2" y="2" width="12" height="12" rx="3.2"/><path d="M8 5.2v5.6M5.2 8h5.6"/>',
+    del: '<rect x="2" y="2" width="12" height="12" rx="3.2"/><path d="M5.2 8h5.6"/>',
+    mod: '<rect x="2" y="2" width="12" height="12" rx="3.2"/><circle cx="8" cy="8" r="1.8" fill="currentColor"/>',
+    dot: '<circle cx="8" cy="8" r="5.6"/><circle cx="8" cy="8" r="1.9" fill="currentColor"/>',
+    check: '<circle cx="8" cy="8" r="5.8"/><path d="M5.5 8.2 7.2 9.9l3.3-3.6"/>',
+    dashed: '<circle cx="8" cy="8" r="5.6" stroke-dasharray="2.4 2.2"/>',
+    x: '<circle cx="8" cy="8" r="5.8"/><path d="m6 6 4 4M10 6l-4 4"/>',
+    tag: '<path d="M2.4 2.4h5.2l6 6-5.2 5.2-6-6z"/><circle cx="5.4" cy="5.4" r=".6" fill="currentColor"/>',
+    history: '<path d="M2.6 8a5.4 5.4 0 1 0 1.6-3.8"/><path d="M2.4 2.4v2.8h2.8"/><path d="M8 5v3.2l2 1.4"/>',
+    spark: '<path d="M8 1.8 9.4 6.6 14.2 8 9.4 9.4 8 14.2 6.6 9.4 1.8 8 6.6 6.6z"/>',
+    compare: '<circle cx="4.4" cy="3.6" r="2"/><circle cx="11.6" cy="12.4" r="2"/><path d="M4.4 5.6v4.2a2.6 2.6 0 0 0 2.6 2.6h2.6M11.6 10.4V6.2a2.6 2.6 0 0 0-2.6-2.6H6.4"/>',
+    file: '<path d="M4 1.8h5l3 3v9.4H4z"/><path d="M9 1.8v3h3"/>',
+    chevron: '<path d="m4.4 6 3.6 3.6L11.6 6"/>',
+    cloud: '<path d="M4.6 12.4H4.2a3 3 0 0 1-.5-6 4.4 4.4 0 0 1 8.5-.6 3.3 3.3 0 0 1-.2 6.6h-.4"/>',
+  };
+  function ic(n, cls) { return '<svg class="gi' + (cls ? ' ' + cls : '') + '" viewBox="0 0 16 16" aria-hidden="true">' + (ICONS[n] || '') + '</svg>'; }
+
+  // ------------------------------------------------------------- sync state: dropdown badges
+  var apps = [], cloud = {};
+  var mt = function (iso) { if (!iso) return ''; try { return new Date(iso).toLocaleString('en-US', { timeZone: 'America/Denver', dateStyle: 'medium', timeStyle: 'short' }) + ' MT'; } catch (e) { return iso; } };
+  var who = function (c) { return (c.by ? 'by ' + c.by + ', ' : '') + mt(c.at); };
+  function syncBadge(s, c) {
+    s = s || {}; c = c || {};
+    var newer = c.state === 'newer';
+    if (s.state === 'broken') return { k: 'bad', i: 'x', t: 'log broken', l: s.error || 'history.json can\'t be read.' };
+    if (s.state === 'never') return { k: 'none', i: 'dashed', t: 'not published', l: 'No versions yet. Publish starts the list.' };
+    if (newer && s.state === 'changed') return { k: 'div', i: 'branch', t: 'both changed', l: 'You changed it since ' + s.last + ', and someone published to Tableau after you (' + who(c) + '). Publishing yours replaces theirs on Tableau; theirs stays in Tableau\'s revision history.' };
+    if (newer) return { k: 'pull', i: 'pull', t: 'newer on Tableau', l: 'Someone published to Tableau after your last publish of ' + s.last + ' (' + who(c) + ').' };
+    if (c.state === 'gone') return { k: 'bad', i: 'x', t: 'not on Tableau', l: 'The workbook ' + s.last + ' was published to is gone from Tableau (deleted or moved).' };
+    if (s.state === 'changed') return { k: 'mod', i: 'dot', t: 'changed since ' + s.last, l: 'Edited since ' + s.last + ' was published. Publish to make it a version.' };
+    if (s.state === 'synced') return { k: 'ok', i: 'check', t: 'published ' + s.last, l: 'Same files as ' + s.last + ', published ' + mt(s.lastAt) + (s.lastBy ? ' by ' + s.lastBy : '') + '.' };
+    return { k: 'none', i: 'dashed', t: 'unknown', l: '' };
+  }
+  function badgeHtml(a, compact) {
+    var b = syncBadge(a.sync, cloud[a.name]);
+    return '<span class="syb ' + b.k + (compact ? ' c' : '') + '" title="' + esc(b.l) + '">' + ic(b.i) + (compact ? '' : '<span>' + esc(b.t) + '</span>') + '</span>';
+  }
+
+  var pick = { open: false, hi: -1 };
+  function paintPicker() {
+    var cur = apps.find(function (a) { return a.name === st.app; });
+    $('pickbtn').innerHTML = (cur ? badgeHtml(cur, true) : '') + '<span class="pn">' + esc(st.app || 'Choose an app') + '</span><span class="pv">' + esc(cur && cur.version || '') + '</span>' + ic('chevron', 'cv');
+    $('pickbtn').title = cur ? cur.name + ' · ' + syncBadge(cur.sync, cloud[cur.name]).l : '';
+    var counts = {};
+    apps.forEach(function (a) { var k = syncBadge(a.sync, cloud[a.name]).k; counts[k] = (counts[k] || 0) + 1; });
+    var legend = [['mod', 'dot', 'changed'], ['pull', 'pull', 'newer on Tableau'], ['div', 'branch', 'both'], ['ok', 'check', 'in sync']]
+      .filter(function (x) { return counts[x[0]]; }).map(function (x) { return '<span class="syb ' + x[0] + '">' + ic(x[1]) + '<span>' + counts[x[0]] + ' ' + x[2] + '</span></span>'; }).join('');
+    $('picklist').innerHTML = apps.map(function (a, i) {
+      return '<div class="pr' + (a.name === st.app ? ' on' : '') + (i === pick.hi ? ' hi' : '') + '" role="option" aria-selected="' + (a.name === st.app) + '" data-i="' + i + '">' +
+        '<span class="pn">' + esc(a.name) + '</span><span class="pv">' + esc(a.version || '') + '</span>' + badgeHtml(a) + '</div>';
+    }).join('') + (legend ? '<div class="pleg">' + legend + '</div>' : '');
+  }
+  function openPicker() { pick.open = true; pick.hi = apps.findIndex(function (a) { return a.name === st.app; }); paintPicker(); $('picklist').hidden = false; $('pickbtn').setAttribute('aria-expanded', 'true'); }
+  function closePicker() { pick.open = false; $('picklist').hidden = true; $('pickbtn').setAttribute('aria-expanded', 'false'); }
+  function choose(i) { var a = apps[i]; closePicker(); if (a && a.name !== st.app) pickApp(a.name); paintPicker(); }
+  $('pickbtn').onclick = function () { pick.open ? closePicker() : openPicker(); };
+  $('picklist').onclick = function (e) { var r = e.target.closest('.pr'); if (r) choose(Number(r.dataset.i)); };
+  $('pickbtn').onkeydown = function (e) {
+    if (!pick.open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); openPicker(); return; }
+    if (!pick.open) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); pick.hi = Math.min(apps.length - 1, pick.hi + 1); paintPicker(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); pick.hi = Math.max(0, pick.hi - 1); paintPicker(); }
+    else if (e.key === 'Enter') { e.preventDefault(); choose(pick.hi); }
+    else if (e.key === 'Escape') { closePicker(); }
+  };
+  document.addEventListener('mousedown', function (e) { if (pick.open && !$('picker').contains(e.target)) closePicker(); });
+
+  /** The app list with each one's sync state; then, online, whether Tableau has something newer. */
+  function refreshApps(then) {
+    return fetch('/api/apps').then(function (r) { return r.json(); }).then(function (list) {
+      apps = list; paintPicker(); if (then) then(list);
+      pj('/api/versions/sync').then(function (c) { if (c && c.apps) { cloud = c.apps; paintPicker(); paintVersions(); } }).catch(function () {});
+    });
+  }
+  function setSync(name, sync) { var a = apps.find(function (x) { return x.name === name; }); if (a && sync) { a.sync = sync; paintPicker(); } }
+
+  // ------------------------------------------------------------- Versions: a timeline, newest on top
+  var vers = { data: null, msg: '', busy: '' };
+  function renderVersions() {
+    if (!st.app) return;
+    var app = st.app;
+    pj('/api/versions/list', { app: app }).then(function (v) { if (app !== st.app) return; v.app = app; vers.data = v; setSync(app, v.sync); paintVersions(); });
+  }
+  var shortPath = function (p) { return String(p).replace(/^Packages\/[^/]+\/content\//, '').replace(/^Packages\/[^/]+\//, ''); };
+  function statHtml(files) {
+    if (!files || !files.length) return '';
+    var p = 0, m = 0; files.forEach(function (f) { p += f.plus || 0; m += f.minus || 0; });
+    return '<span class="st">' + ic('diff') + files.length + ' file' + (files.length > 1 ? 's' : '') + ' <b class="pl">+' + p + '</b> <b class="mi">−' + m + '</b></span>';
+  }
+  function shotUrl(ver) { return '/api/vshot?app=' + encodeURIComponent(st.app) + '&v=' + encodeURIComponent(ver) + '&t=' + TOKEN; }
+  function attUrl(id) { return '/api/attachment?id=' + encodeURIComponent(id) + '&t=' + TOKEN; }
+
+  // The version graph, git style: each version hangs off the one its files came from (the one
+  // before it, or the one it went back to). The line you're building on is lane 0; versions you
+  // went back past become a side branch that ends; a newer publish on Tableau, and your own
+  // unpublished changes, come off the version they started from.
+  var LANE_W = 18, LANE_X0 = 11, LANE_COLORS = ['var(--text)', 'var(--info)', '#c792ea', 'var(--ok)', 'var(--warn)'];
+  function buildGraph(v, s, c) {
+    var vs = v.versions.slice().sort(function (a, b) { return String(b.publishedAt).localeCompare(String(a.publishedAt)); });
+    var byV = {}; vs.forEach(function (r) { byV[r.version] = r; });
+    var nodes = [];
+    var head = vs[0] ? 'v:' + vs[0].version : null;
+    if (c.state === 'newer' && head) nodes.push({ id: 'remote', kind: 'remote', parent: head });
+    if ((s.state === 'changed' || s.state === 'never') && (head || s.state === 'never')) nodes.push({ id: 'work', kind: 'work', parent: v.basedOn && byV[v.basedOn] ? 'v:' + v.basedOn : head });
+    vs.forEach(function (r, i) {
+      var p = r.wentBackTo && byV[r.wentBackTo] ? 'v:' + r.wentBackTo : vs[i + 1] ? 'v:' + vs[i + 1].version : null;
+      nodes.push({ id: 'v:' + r.version, kind: 'ver', row: r, parent: p });
+    });
+    // lane 0: the chain from what you're working on (or the newest version) down to the first
+    var byId = {}; nodes.forEach(function (n) { byId[n.id] = n; });
+    var tip = byId.work || byId[head], main = {};
+    for (var n = tip, guard = 0; n && guard++ < 500; n = byId[n.parent]) main[n.id] = true;
+    var active = [null];
+    nodes.forEach(function (n) {
+      var lane;
+      if (main[n.id]) lane = 0;
+      else {
+        lane = active.indexOf(n.id, 1);
+        if (lane < 1) { lane = active.indexOf(null, 1); if (lane < 1) { active.push(null); lane = active.length - 1; } }
+      }
+      for (var i = 1; i < active.length; i++) if (i !== lane && active[i] === n.id) active[i] = null; // branches ending here
+      n.lane = lane;
+      active[lane] = n.parent || null;
+    });
+    var lanes = 1; nodes.forEach(function (n) { lanes = Math.max(lanes, n.lane + 1); });
+    return { nodes: nodes, byId: byId, lanes: lanes };
+  }
+  var laneX = function (l) { return LANE_X0 + l * LANE_W; };
+
+  /**
+   * Publishing work that started from an older version replaces the newest one, and drops every
+   * version in between. Returns those versions, newest first (empty when nothing is left behind).
+   */
+  function leftBehind(v) {
+    if (!v || !v.basedOn || !v.versions.length) return [];
+    var g = buildGraph(v, { state: 'synced' }, {});
+    var newest = g.nodes.find(function (n) { return n.kind === 'ver'; });
+    if (!newest || newest.row.version === v.basedOn) return [];
+    var keep = {};
+    for (var n = g.byId['v:' + v.basedOn], i = 0; n && i++ < 500; n = g.byId[n.parent]) keep[n.id] = true;
+    var out = [];
+    for (var m = newest, j = 0; m && !keep[m.id] && j++ < 500; m = g.byId[m.parent]) out.push(m.row);
+    return out;
+  }
+  function leftBehindHtml(v, lost) {
+    if (!lost.length) return '';
+    return '<div class="warnbox">' + ic('branch') + '<div><b>Publishing this leaves ' + (lost.length === 1 ? 'a version' : lost.length + ' versions') + ' behind</b>' +
+      'The newest version is ' + esc(lost[0].version) + '. This work started from ' + esc(v.basedOn) + ', so it won\'t have:' +
+      '<ul>' + lost.map(function (r) { return '<li><span class="tg">' + ic('tag') + esc(r.version) + '</span> ' + esc(r.note) + '</li>'; }).join('') + '</ul>' +
+      'To keep ' + (lost.length === 1 ? 'it' : 'them') + ', go back to ' + esc(lost[0].version) + ' instead and make your change there. ' + (lost.length === 1 ? 'It stays' : 'They stay') + ' in this list either way.</div></div>';
+  }
+  function drawGraph() {
+    var tl = document.querySelector('#p-versions .tl'), g = vers.graph;
+    if (!tl || !g) return;
+    var svg = tl.querySelector('svg.graph'); if (!svg) return;
+    var H = tl.scrollHeight, W = laneX(g.lanes - 1) + 12, pos = {};
+    g.nodes.forEach(function (n) { var el = tl.querySelector('[data-gid="' + n.id + '"]'); if (el) pos[n.id] = el.offsetTop + 12; });
+    svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    var out = '';
+    g.nodes.forEach(function (n) {
+      var p = g.byId[n.parent]; if (!p || pos[n.id] == null || pos[p.id] == null) return;
+      var x1 = laneX(n.lane), y1 = pos[n.id], x2 = laneX(p.lane), y2 = pos[p.id];
+      var col = LANE_COLORS[(n.lane === p.lane ? n.lane : Math.max(n.lane, p.lane)) % LANE_COLORS.length];
+      var d = x1 === x2 ? 'M' + x1 + ' ' + (y1 + 7) + 'V' + (y2 - 7)
+        : 'M' + x1 + ' ' + (y1 + 7) + 'V' + (y2 - 26) + 'C' + x1 + ' ' + (y2 - 10) + ' ' + x2 + ' ' + (y2 - 18) + ' ' + x2 + ' ' + (y2 - 7);
+      out += '<path d="' + d + '" stroke="' + col + '"' + (n.kind === 'work' || n.kind === 'remote' ? ' stroke-dasharray="3 4"' : '') + '/>';
+    });
+    g.nodes.forEach(function (n) {
+      if (pos[n.id] == null) return;
+      var x = laneX(n.lane), y = pos[n.id], col = n.kind === 'remote' ? 'var(--info)' : n.kind === 'work' ? 'var(--warn)' : LANE_COLORS[n.lane % LANE_COLORS.length];
+      var here = n.kind === 'ver' && n.row.version === (vers.data && vers.data.current) && (vers.data.sync || {}).state === 'synced';
+      out += '<circle cx="' + x + '" cy="' + y + '" r="5" stroke="' + col + '"' + (n.kind === 'work' ? ' stroke-dasharray="2.4 2.2"' : '') + ' fill="' + (here ? col : 'var(--ink2)') + '"/>';
+    });
+    svg.innerHTML = out;
+  }
+
+  function paintVersions() {
+    var p = $('p-versions'), v = vers.data;
+    if (!v) { p.innerHTML = '<p class="note">Loading…</p>'; return; }
+    if (v.error) { p.innerHTML = '<p class="note" style="color:var(--fail)">' + esc(v.error) + '</p>'; return; }
+    $('tver').textContent = v.versions.length || '';
+    var s = v.sync || {}, c = cloud[st.app] || {};
+    var g = vers.graph = buildGraph(v, s, c);
+    var html = '<div class="h">' + ic('history') + ' Versions · ' + esc(st.app) + '</div>';
+    if (vers.msg) html += '<div class="verdict ok">' + vers.msg + '</div>';
+    html += '<div class="tl" style="padding-left:' + (laneX(g.lanes - 1) + 20) + 'px"><svg class="graph" aria-hidden="true"></svg>';
+    html += g.nodes.map(function (n) {
+      if (n.kind === 'remote') return '<div class="tev pull" data-gid="remote"><div class="vh"><span class="lab">' + ic('pull') + ' Newer on Tableau</span></div>' +
+        '<div class="m">' + esc(who(c)) + (c.revision ? ' · revision ' + c.revision : '') + '</div>' +
+        '<div class="note">Someone published after your last publish. To see their version here, download it from Tableau and open it with dataapp dev.</div></div>';
+      if (n.kind === 'work') {
+        var from = v.basedOn || s.last;
+        return '<div class="tev mod" data-gid="work"><div class="vh"><span class="lab">' + ic(s.state === 'never' ? 'dashed' : 'dot') + ' ' + (s.state === 'never' ? 'Not published yet' : v.basedOn ? 'Unpublished, from ' + esc(v.basedOn) : 'Changes since ' + esc(s.last)) + '</span></div>' +
+          '<div class="note">' + (s.state === 'never' ? 'Publish makes the first version.' : 'Not a version yet' + (v.basedOn ? ': you went back to ' + esc(from) + '.' : '.')) + ' <a href="#" class="lnk" id="vpub2">' + ic('push') + ' Publish</a></div>' +
+          leftBehindHtml(v, leftBehind(v)) + '</div>';
+      }
+      var r = n.row;
+      var now = r.version === v.current && s.state === 'synced';
+      var side = n.lane > 0;
+      var go = r.local && v.editable && r.version !== v.current ? '<button class="btn sm" data-back="' + esc(r.version) + '"' + (vers.busy ? ' disabled' : '') + '>' + ic('revert') + ' Go back</button>' : '';
+      return '<div class="tev ver' + (now ? ' now' : '') + (side ? ' side' : '') + '" data-gid="' + esc(n.id) + '"><div class="vb">' +
+        '<div class="vh"><span class="tg">' + ic('tag') + esc(r.version) + '</span>' + (now ? '<span class="here">' + ic('check') + 'in sync</span>' : '') +
+        (r.wentBackTo ? '<span class="st">' + ic('revert') + 'from ' + esc(r.wentBackTo) + '</span>' : '') + (side ? '<span class="st">' + ic('fork') + 'went back past this</span>' : '') + '</div>' +
+        '<div class="w">' + esc(r.note) + '</div>' +
+        '<div class="m">' + esc(mt(r.publishedAt)) + (r.by ? ' · ' + esc(r.by) : '') + (r.where ? ' · ' + esc(r.where) : '') + (r.local ? '' : ' · no copy here') + '</div>' +
+        '<div class="vr">' + statHtml(r.files) + (r.noteBy === 'claude' ? '<span class="st" title="Claude wrote this note from the changes and screenshots">' + ic('spark') + 'note by Claude</span>' : '') + '</div>' +
+        '<div class="va"><button class="btn sm" data-det="' + esc(r.version) + '">' + ic('compare') + ' Changes</button>' + go +
+        (r.shot ? (function () { var pr = g.byId[n.parent] && g.byId[n.parent].row; var pb = pr && pr.shot ? pr : null;
+          return peekHtml(pb ? shotUrl(pb.version) : null, shotUrl(r.version), pb ? 'Before · ' + pb.version : '', r.version); })() : '') + '</div>' +
+        '</div></div>';
+    }).join('');
+    html += '</div>';
+    if (!v.versions.length && s.state !== 'never') html += '<p class="note">No versions yet.</p>';
+    html += '<p class="note foot">' + ic('file') + ' Every version is kept in <code>' + esc(v.folder) + '</code>' + (v.saved.length ? ', with ' + v.saved.length + ' saved ' + (v.saved.length > 1 ? 'copies' : 'copy') + ' of work from before going back' : '') + '. Nothing is ever erased.</p>';
+    p.innerHTML = html;
+    [].forEach.call(p.querySelectorAll('[data-back]'), function (b) { b.onclick = function () { openBack(v.versions.find(function (r) { return r.version === b.dataset.back; }), v.current); }; });
+    [].forEach.call(p.querySelectorAll('[data-det]'), function (b) { b.onclick = function () { openDetails(b.dataset.det); }; });
+    ['vpub', 'vpub2'].forEach(function (id) { var a = $(id); if (a) a.onclick = function (e) { e.preventDefault(); openPub(); }; });
+    drawGraph();
+  }
+  // rows change height when the panel is resized: redraw the lanes to match
+  if (window.ResizeObserver) new ResizeObserver(function () { drawGraph(); }).observe($('p-versions'));
+
+  // ------------------------------------------------------------- exact changes, file by file
+  function fileRow(f, open) {
+    var icn = f.status === 'added' ? ic('add', 'g') : f.status === 'removed' ? ic('del', 'r') : ic('mod', 'a');
+    var stat = f.binary ? '<span class="note">' + (f.size ? Math.round(f.size[0] / 1024) + ' → ' + Math.round(f.size[1] / 1024) + ' KB' : 'binary') + '</span>' : '<b class="pl">+' + (f.plus || 0) + '</b><b class="mi">−' + (f.minus || 0) + '</b>';
+    var body = (f.hunks && f.hunks.length ? '<div class="dh">' + f.hunks.map(function (h) {
+      return '<div class="hk">' + ic('diff') + ' line ' + h.b + '</div>' + h.lines.map(function (l) { var k = l.charAt(0); return '<div class="dl' + (k === '+' ? ' p' : k === '-' ? ' m' : '') + '"><i>' + (k === ' ' ? '' : k === '-' ? '−' : '+') + '</i>' + esc(l.slice(1)) + '</div>'; }).join('');
+    }).join('') + (f.truncated ? '<div class="note">…more changes in this file aren\'t shown</div>' : '') + '</div>' : '') +
+      (f.note ? '<div class="note" style="padding:4px 0 8px 22px">' + esc(f.note) + '</div>' : '');
+    return '<details class="fd"' + (open && body ? ' open' : '') + '><summary>' + icn + '<span class="fp" title="' + esc(f.path) + '">' + esc(shortPath(f.path)) + '</span>' +
+      (f.rows ? '<span class="note">' + f.rows[0] + ' → ' + f.rows[1] + ' rows</span>' : '') + '<span class="fs">' + stat + '</span></summary>' + body + '</details>';
+  }
+  function filesHtml(files, openFirst) {
+    if (!files || !files.length) return '<p class="note">No file changes.</p>';
+    return '<div class="fl">' + files.map(function (f, i) { return fileRow(f, openFirst && i < 2 && files.length <= 4); }).join('') + '</div>';
+  }
+  // Pictures stay folded away: a small target you rest the pointer on. After a short pause a large
+  // before/after pops up, with see-through squares around the parts of the picture that changed.
+  function compareHtml(before, after, bl, al) {
+    if (!before && !after) return '';
+    return '<div class="peekrow">' + peekHtml(before, after, bl, al) + '</div>';
+  }
+  function peekHtml(before, after, bl, al) {
+    if (!after && !before) return '';
+    return '<span class="peek" tabindex="0" role="button" aria-label="Show ' + (before ? 'before and after' : 'how it looked') + '"' +
+      ' data-b="' + esc(before || '') + '" data-a="' + esc(after || '') + '" data-bl="' + esc(bl || 'Before') + '" data-al="' + esc(al || 'After') + '">' +
+      '<i class="tgt"></i>' + (before ? 'Before / after' : 'Preview') + '</span>';
+  }
+  var peekT = null, peekOut = null, peekFor = null;
+  function loadImg(src) { return new Promise(function (ok, no) { var im = new Image(); im.onload = function () { ok(im); }; im.onerror = no; im.src = src; }); }
+  /** Squares (in % of the picture) around what differs between two pictures. */
+  function changeBoxes(a, b) {
+    var W = 240, H = Math.round(240 * (a.naturalHeight / a.naturalWidth)) || 156, CW = 10, CH = 10;
+    var ctx = function (im) { var c = document.createElement('canvas'); c.width = W; c.height = H; var x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, W, H); return x.getImageData(0, 0, W, H).data; };
+    var pa, pb; try { pa = ctx(a); pb = ctx(b); } catch (e) { return []; }
+    var cols = Math.ceil(W / CW), rows = Math.ceil(H / CH), hot = new Uint8Array(cols * rows), amt = new Float32Array(cols * rows), n = 0;
+    for (var cy = 0; cy < rows; cy++) for (var cx = 0; cx < cols; cx++) {
+      var diff = 0, cnt = 0;
+      for (var y = cy * CH; y < Math.min(H, cy * CH + CH); y++) for (var x = cx * CW; x < Math.min(W, cx * CW + CW); x++) {
+        var i = (y * W + x) * 4; diff += Math.abs(pa[i] - pb[i]) + Math.abs(pa[i + 1] - pb[i + 1]) + Math.abs(pa[i + 2] - pb[i + 2]); cnt++;
+      }
+      amt[cy * cols + cx] = diff / cnt;
+      if (diff / cnt > 24) { hot[cy * cols + cx] = 1; n++; }
+    }
+    if (!n) return [];
+    if (n > cols * rows * 0.6) return [{ x: 0, y: 0, w: 100, h: 100, all: true }];
+    // join neighbouring changed cells (a cell of slack) into squares
+    var seen = new Uint8Array(cols * rows), boxes = [];
+    for (var s = 0; s < hot.length; s++) {
+      if (!hot[s] || seen[s]) continue;
+      var st = [s], x0 = cols, y0 = rows, x1 = 0, y1 = 0, score = 0; seen[s] = 1;
+      while (st.length) {
+        var k = st.pop(), kx = k % cols, ky = (k / cols) | 0;
+        score += amt[k];
+        x0 = Math.min(x0, kx); y0 = Math.min(y0, ky); x1 = Math.max(x1, kx); y1 = Math.max(y1, ky);
+        for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++) {
+          var nx = kx + dx, ny = ky + dy, q = ny * cols + nx;
+          if (nx >= 0 && ny >= 0 && nx < cols && ny < rows && hot[q] && !seen[q]) { seen[q] = 1; st.push(q); }
+        }
+      }
+      boxes.push({ x: x0 / cols * 100, y: y0 / rows * 100, w: (x1 - x0 + 1) / cols * 100, h: (y1 - y0 + 1) / rows * 100, score: score });
+    }
+    // the biggest change leads; anything well below it (often a moving part caught mid-motion) is marked faintly
+    boxes.sort(function (p, q) { return q.score - p.score; });
+    var top = boxes[0].score;
+    boxes.forEach(function (q, i) { q.main = i === 0 || q.score >= top * 0.5; });
+    return boxes.filter(function (q) { return q.main || q.score >= top * 0.12; }).slice(0, 6);
+  }
+  function showPeek(el) {
+    peekFor = el;
+    var pop = $('peekpop'), b = el.dataset.b, a = el.dataset.a;
+    var fig = function (src, label, cls) { return '<figure class="' + cls + '"><div class="pimg">' + (src ? '<img alt="' + esc(label) + '" src="' + esc(src) + '">' : '<div class="noimg">no picture</div>') + '</div><figcaption>' + esc(label) + '</figcaption></figure>'; };
+    var plain = function (s) { return String(s || '').replace(/^(before|after)\s*·\s*/i, ''); };
+    pop.innerHTML = '<div class="pgrid' + (b ? '' : ' one') + '">' + (b ? fig(b, plain(el.dataset.bl), 'pb') : '') + fig(a, plain(el.dataset.al), 'pa') + '</div>' +
+      '<div class="pnote">' + (b ? '<span class="tgt"></span>Looking for what changed…' : '') + '</div>';
+    pop.hidden = false;
+    // place it beside the target, inside the window
+    var r = el.getBoundingClientRect(), pw = Math.min(b ? 980 : 620, innerWidth - 32);
+    pop.style.width = pw + 'px';
+    var left = r.left - pw - 14; if (left < 16) left = Math.max(16, Math.min(innerWidth - pw - 16, r.left));
+    pop.style.left = left + 'px';
+    var ph = pop.offsetHeight, top = r.top + r.height / 2 - ph / 2;
+    pop.style.top = Math.max(16, Math.min(innerHeight - ph - 16, top)) + 'px';
+    requestAnimationFrame(function () { pop.classList.add('on'); });
+    if (!b || !a) return;
+    Promise.all([loadImg(b), loadImg(a)]).then(function (ims) {
+      if (peekFor !== el) return;
+      var boxes = changeBoxes(ims[0], ims[1]);
+      var html = boxes.map(function (q) { return '<i class="cbox' + (q.all ? ' all' : q.main ? '' : ' faint') + '" style="left:' + q.x + '%;top:' + q.y + '%;width:' + q.w + '%;height:' + q.h + '%"></i>'; }).join('');
+      [].forEach.call(pop.querySelectorAll('.pimg'), function (d) { d.insertAdjacentHTML('beforeend', html); });
+      var main = boxes.filter(function (q) { return q.main; }).length, faint = boxes.length - main;
+      pop.querySelector('.pnote').innerHTML = !boxes.length ? 'They look the same: the change isn\'t visible on screen.'
+        : boxes[0].all ? '<span class="tgt"></span>Nearly the whole picture changed.'
+        : '<span class="tgt"></span>' + (main === 1 ? 'The change is marked on both' : main + ' changes marked on both') +
+          (faint ? '<span class="fnote">· dashed: ' + faint + ' smaller difference' + (faint > 1 ? 's' : '') + ', often something moving</span>' : '');
+    }).catch(function () {});
+  }
+  function hidePeek() { clearTimeout(peekT); peekFor = null; var pop = $('peekpop'); pop.classList.remove('on'); pop.hidden = true; }
+  document.addEventListener('mouseover', function (e) {
+    var el = e.target.closest && e.target.closest('.peek');
+    if (el) { clearTimeout(peekOut); if (peekFor === el) return; clearTimeout(peekT); peekT = setTimeout(function () { showPeek(el); }, 450); return; }
+    if (e.target.closest && e.target.closest('#peekpop')) { clearTimeout(peekOut); return; }
+    if (peekFor || peekT) { clearTimeout(peekT); peekT = null; clearTimeout(peekOut); peekOut = setTimeout(hidePeek, 160); }
+  });
+  document.addEventListener('focusout', function (e) { if (e.target.closest && e.target.closest('.peek')) hidePeek(); });
+  // click (and touch) or Enter/Space toggles it straight away
+  document.addEventListener('click', function (e) { var el = e.target.closest && e.target.closest('.peek'); if (el) { clearTimeout(peekT); peekFor === el ? hidePeek() : showPeek(el); } });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') hidePeek();
+    var el = (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('.peek');
+    if (el) { e.preventDefault(); peekFor === el ? hidePeek() : showPeek(el); }
+  });
+  function detailsText(t) {
+    if (!t) return '';
+    return '<ul class="dt">' + String(t).split(/\n+/).map(function (l) { return l.replace(/^\s*[-*•]\s*/, '').trim(); }).filter(Boolean).map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + '</ul>';
+  }
+
+  // ------------------------------------------------------------- the side slide: changes, and Go back
+  var slide = { mode: '', row: null, err: '', det: null };
+  function showSlide() { $('vslide').classList.add('on'); }
+  function closeSlide() { if (vers.busy) return; $('vslide').classList.remove('on'); slide.mode = ''; slide.row = null; }
+  function openDetails(ver) {
+    slide.mode = 'details'; slide.det = { ver: ver, loading: true }; slide.err = '';
+    paintSlide(); showSlide();
+    pj('/api/versions/details', { app: st.app, version: ver }).then(function (d) { if (slide.mode !== 'details' || slide.det.ver !== ver) return; slide.det = d.error ? { ver: ver, error: d.error } : Object.assign({ ver: ver }, d); paintSlide(); });
+  }
+  function openBack(row, current) {
+    if (!row) return;
+    slide.mode = 'back'; slide.row = row; slide.current = current; slide.err = '';
+    paintSlide(); showSlide();
+    setTimeout(function () { var g = $('vgo'); if (g) g.focus(); }, 280);
+  }
+  function paintSlide() {
+    var h = $('vslideh'), b = $('vslideb'), f = $('vslidef');
+    if (slide.mode === 'details') {
+      var d = slide.det, e = d.entry || {};
+      h.innerHTML = ic('compare') + ' Changes in ' + esc(d.ver);
+      if (d.loading) { b.innerHTML = '<p class="note">Loading…</p>'; f.innerHTML = ''; return; }
+      if (d.error) { b.innerHTML = '<div class="err">' + esc(d.error) + '</div>'; f.innerHTML = '<span class="sp"></span><button class="btn" id="vclose">Close</button>'; $('vclose').onclick = closeSlide; return; }
+      var ch = d.changes || {};
+      var files = ch.files || e.files || [];
+      b.innerHTML = '<div class="vcard"><div class="vh"><span class="tg">' + ic('tag') + esc(d.ver) + '</span>' + (d.prev ? '<span class="note">since ' + esc(d.prev.version) + '</span>' : '') + '</div>' +
+        '<div class="w">' + esc(e.note) + '</div>' + detailsText(e.details) +
+        '<div class="m">' + esc(mt(e.publishedAt)) + (e.by ? ' · ' + esc(e.by) : '') + (e.noteBy === 'claude' ? ' · ' + ic('spark') + ' note by Claude' : '') + '</div></div>' +
+        compareHtml(d.prev && d.prev.shot ? shotUrl(d.prev.version) : null, d.shot ? shotUrl(d.ver) : null, d.prev ? 'Before · ' + d.prev.version : 'Before', 'After · ' + d.ver) +
+        '<div class="h">' + ic('diff') + ' Exact changes ' + statHtml(files) + '</div>' +
+        (ch.files ? filesHtml(ch.files, true) : filesHtml(files) + '<p class="note">Line-by-line changes are kept for versions published from this computer.</p>');
+      var row = vers.data && vers.data.versions.find(function (r) { return r.version === d.ver; });
+      var canBack = row && row.local && vers.data.editable && row.version !== vers.data.current;
+      f.innerHTML = '<button class="btn" id="vclose">Close</button><span class="sp"></span>' + (canBack ? '<button class="btn pubbtn" id="vtoback">' + ic('revert') + ' Go back to ' + esc(d.ver) + '</button>' : '');
+      $('vclose').onclick = closeSlide;
+      if (canBack) $('vtoback').onclick = function () { openBack(row, vers.data.current); };
+      return;
+    }
+    var r = slide.row; if (!r) return;
+    h.innerHTML = ic('revert') + ' Go back to ' + esc(r.version);
+    b.innerHTML =
+      '<div class="vcard"><div class="vh"><span class="tg">' + ic('tag') + esc(r.version) + '</span></div><div class="w">' + esc(r.note) + '</div>' +
+      '<div class="m">' + esc(mt(r.publishedAt)) + (r.by ? ' · ' + esc(r.by) : '') + '</div>' + (r.files ? '<div class="vr">' + statHtml(r.files) + '</div>' : '') + '</div>' +
+      (r.shot ? compareHtml(null, shotUrl(r.version), '', 'How ' + r.version + ' looked').replace('<figure><div class="noimg">no picture</div><figcaption></figcaption></figure>', '') : '') +
+      '<div class="h">What happens</div><ul class="steps">' +
+      '<li><span class="i">' + ic('push') + '</span><div><b>What\'s here now is saved</b><span>Version ' + esc(slide.current || '') + ', with any changes you haven\'t published, goes into the versions folder first. Nothing is lost.</span></div></li>' +
+      '<li><span class="i">' + ic('revert') + '</span><div><b>' + esc(r.version) + '\'s files come back</b><span>The preview shows it right away, so you can check it.</span></div></li>' +
+      '<li><span class="i">' + ic('cloud') + '</span><div><b>Tableau doesn\'t change yet</b><span>When it looks right, Publish. It becomes the newest version, noted as "Went back to ' + esc(r.version) + '".</span></div></li>' +
+      '</ul>' + (vers.data ? leftBehindHtml(Object.assign({}, vers.data, { basedOn: r.version }), leftBehind(Object.assign({}, vers.data, { basedOn: r.version }))).replace('Publishing this leaves', 'Publishing it later leaves').replace('This work started from', 'Going back starts from') : '') +
+      (slide.err ? '<div class="err" style="margin-top:14px">' + esc(slide.err) + '</div>' : '');
+    var busy = vers.busy === r.version;
+    f.innerHTML = '<button class="btn" id="vcancel"' + (busy ? ' disabled' : '') + '>Cancel</button><span class="sp"></span>' +
+      '<button class="btn pubbtn" id="vgo"' + (busy ? ' disabled' : '') + '>' + ic('revert') + ' ' + (busy ? 'Going back…' : 'Go back to ' + esc(r.version)) + '</button>';
+    $('vcancel').onclick = closeSlide;
+    $('vgo').onclick = function () { doBack(r.version); };
+  }
+  function doBack(ver) {
+    vers.busy = ver; vers.msg = ''; slide.err = ''; paintSlide(); paintVersions();
+    pj('/api/versions/back', { app: st.app, version: ver }).then(function (r) {
+      vers.busy = '';
+      if (r.error) { slide.err = r.error; paintSlide(); paintVersions(); return; }
+      pub.note = 'Went back to ' + r.restored; pub.wentBackTo = r.restored; pub.noteTouched = true; pub.details = '';
+      vers.msg = '<b>' + ic('revert') + ' The preview is ' + esc(r.restored) + ' again.</b>Check it, then publish to make it the newest version on Tableau. <a href="#" id="vpub" class="lnk">' + ic('push') + ' Publish it</a>';
+      con.push({ lv: 'action', text: 'Went back to ' + r.restored + '. What was here is saved as ' + r.saved.split(/[\\/]/).pop() }); renderCon();
+      closeSlide();
+      pickApp(st.app); // reloads the preview and repaints the list
+    }).catch(function (e) { vers.busy = ''; slide.err = e.message; paintSlide(); });
+  }
+  $('vslidex').onclick = closeSlide;
+
+  $('pubopen').onclick = openPub;
+  $('pubx').onclick = closePub;
+  $('pub').onclick = function (e) { if (e.target === this) closePub(); };
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closePub(); closeBoard(); closeSlide(); closePicker(); } });
+
+  // ------------------------------------------------------------- resizable side panel and console
+  (function () {
+    var app = document.querySelector('.app'), saved = ls('dataapp.layout') || {};
+    var apply = function (k, v) { app.style.setProperty(k, v + 'px'); };
+    if (saved.sidew) apply('--sidew', saved.sidew);
+    if (saved.conh) apply('--conh', saved.conh);
+    function drag(el, key, calc, min, max, def) {
+      el.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0) return; e.preventDefault();
+        var cover = document.createElement('div'); cover.className = 'dragcover'; cover.style.cursor = getComputedStyle(el).cursor;
+        document.body.appendChild(cover); el.classList.add('on');
+        var move = function (ev) { saved[key] = Math.round(Math.max(min, Math.min(max(), calc(ev)))); apply('--' + key, saved[key]); };
+        var up = function () { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); cover.remove(); el.classList.remove('on'); ls('dataapp.layout', saved); };
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+      });
+      el.addEventListener('dblclick', function () { delete saved[key]; app.style.removeProperty('--' + key); ls('dataapp.layout', saved); });
+    }
+    drag($('splitv'), 'sidew', function (e) { return window.innerWidth - e.clientX; }, 300, function () { return window.innerWidth - 360; });
+    drag($('splith'), 'conh', function (e) { return window.innerHeight - e.clientY; }, 34, function () { return window.innerHeight - 200; });
+  })();
+
+  // ------------------------------------------------------------- wire up
+  seg('size', 'size', Object.keys(SIZES).map(function (k) { return [k, SIZES[k][2]]; }));
+  seg('theme', 'theme'); seg('mode', 'mode');
+  $('reload').onclick = load;
+  $('doc').onclick = function () { $('tabs').querySelector('[data-t="doctor"]').click(); };
+  $('clr').onclick = function () { con = []; renderCon(); };
+  $('ctx').checked = st.ctx === '1';
+  $('ctx').onchange = function () { st.ctx = this.checked ? '1' : '0'; save(); sizeFrame(); };
+  $('src').onchange = function () { st.src = this.value; save(); renderData(); load(); };
+  $('tabs').onclick = function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    [].forEach.call(this.children, function (x) { x.classList.toggle('on', x === b); });
+    if (b.dataset.t === 'versions') renderVersions();
+    ['claude', 'calls', 'data', 'dash', 'settings', 'doctor', 'security', 'versions'].forEach(function (t) { $('p-' + t).classList.toggle('on', t === b.dataset.t); });
+  };
+  document.addEventListener('keydown', function (e) { if (e.key === 'r' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) load(); });
+
+  paintSegs(); sizeFrame();
+  refreshApps(function (list) {
+    var first = list.find(function (a) { return a.name === st.app; }) || list.find(function (a) { return a.name === 'Freshness Badge'; }) || list[0];
+    if (first) pickApp(first.name);
+  });
+})();
+</script>
+</body>
+</html>
